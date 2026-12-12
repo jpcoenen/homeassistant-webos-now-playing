@@ -1,5 +1,5 @@
 """Talk to the TV for setup: check the installed apps, offer the Homebrew repository, and hand
-the webhook address to the TV Now Playing app (also used by the Connect button)."""
+the webhook address to the webOS Now Playing app (also used by the Connect button)."""
 
 from __future__ import annotations
 

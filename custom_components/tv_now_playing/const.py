@@ -1,4 +1,4 @@
-"""Constants for TV Now Playing."""
+"""Constants for webOS Now Playing."""
 
 DOMAIN = "tv_now_playing"
 

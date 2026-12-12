@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "TV Now Playing",
-        "description": "Pick the LG webOS TV that runs the TV Now Playing app. The TV must be on: setup opens the app on it and asks you to confirm with OK on the remote.",
+        "title": "webOS Now Playing",
+        "description": "Pick the LG webOS TV that runs the webOS Now Playing app. The TV must be on: setup opens the app on it and asks you to confirm with OK on the remote.",
         "data": {
           "tv_entity_id": "TV"
         },
@@ -13,17 +13,11 @@
       },
       "install": {
         "title": "Install the TV app",
-        "description": "TV Now Playing isn't installed on {tv} yet. Homebrew Channel should now be open on the TV with an **Add repository** box, already filled in with:\n\n`{repo_url}`\n\n1. On the TV, select **Add repository**. If this repository is already in Homebrew Channel's list, press Back instead.\n2. Go back to the app list and install **TV Now Playing**.\n3. Press Submit here to continue.",
-        "data": {
-          "reopen": "Open the Add repository box on the TV again"
-        },
-        "data_description": {
-          "reopen": "Tick this if you closed the box on the TV, then press Submit."
-        }
+        "description": "webOS Now Playing isn't installed on {tv} yet. Homebrew Channel should now be open on the TV with an **Add repository** box, already filled in with:\n\n`{repo_url}`\n\n1. On the TV, select **Add repository**. If this repository is already in Homebrew Channel's list, press Back instead.\n2. Go back to the app list and press the **refresh** button at the top right, so the new repository is loaded.\n3. Install **webOS Now Playing**.\n4. Press Submit here to continue."
       },
       "homebrew": {
         "title": "Homebrew Channel needed",
-        "description": "{tv} doesn't have Homebrew Channel. TV Now Playing needs a rooted TV with Homebrew Channel installed. Install it, then press Submit to check again."
+        "description": "{tv} doesn't have Homebrew Channel. webOS Now Playing needs a rooted TV with Homebrew Channel installed. Install it, then press Submit to check again."
       },
       "failed": {
         "title": "TV not connected",
@@ -31,14 +25,14 @@
       }
     },
     "progress": {
-      "press_ok": "TV Now Playing is opening on {tv}. On the TV, press **Left** and then **OK** to connect (focus starts on Cancel). This page continues by itself once the TV reports in."
+      "press_ok": "webOS Now Playing is opening on {tv}. On the TV, press **Left** and then **OK** to connect (focus starts on Cancel). This page continues by itself once the TV reports in."
     },
     "error": {
       "no_device": "This media player has no device in Home Assistant.",
       "tv_off": "The TV is off or unreachable. Turn it on and try again.",
-      "app_missing": "TV Now Playing still isn't installed on the TV.",
-      "homebrew_missing": "Homebrew Channel is not installed on the TV. TV Now Playing needs a rooted TV with Homebrew Channel.",
-      "launch_failed": "The TV refused to open TV Now Playing. Is it installed and is the TV on?",
+      "app_missing": "webOS Now Playing still isn't installed on the TV.",
+      "homebrew_missing": "Homebrew Channel is not installed on the TV. webOS Now Playing needs a rooted TV with Homebrew Channel.",
+      "launch_failed": "The TV refused to open webOS Now Playing. Is it installed and is the TV on?",
       "no_answer": "The TV did not report in within 2 minutes. Was OK pressed on the TV?",
       "no_url": "Home Assistant has no local URL. Set one under Settings > System > Network.",
       "unknown": "Something went wrong while connecting. Check the Home Assistant log.",

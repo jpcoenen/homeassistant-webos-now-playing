@@ -1,8 +1,8 @@
-"""Config flow for TV Now Playing.
+"""Config flow for webOS Now Playing.
 
 1. user:    pick the LG webOS TV.
-   install: only shown when the TV app is missing. Opens Homebrew Channel on the TV with this
-            project's repository filled in, then "check again" (optionally reopening the box).
+   install: only shown when the TV app is missing. Opens Homebrew Channel on the TV once with
+            this project's repository filled in, then "check again".
    homebrew: only shown when Homebrew Channel itself is missing; "check again".
 2. connect: HA opens the TV app with a freshly generated webhook address and shows a spinner
             until the TV's first report arrives on that webhook (the user pressed OK on the TV).
@@ -35,7 +35,6 @@ from .connect import (
 from .const import CONF_TV_ENTITY, CONF_WEBHOOK_ID, DOMAIN, HOMEBREW_REPO_URL
 
 CONNECT_TIMEOUT = 120  # seconds to press OK on the TV
-CONF_REOPEN = "reopen"
 
 
 class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -85,8 +84,8 @@ class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_install(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Check the TV's apps. If TV Now Playing is missing, open Homebrew Channel's Add
-        repository box on the TV (first time, or again on request) and offer to check again."""
+        """Check the TV's apps. If the app is missing, open Homebrew Channel's Add repository
+        box on the TV (once: each launch opens another box) and offer to check again."""
         problem = await async_tv_app_problem(self.hass, self._tv_entity_id)
         if problem is None:
             return await self.async_step_connect()
@@ -99,9 +98,7 @@ class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
             )
 
         errors: dict[str, str] = {}
-        reopen = bool(user_input and user_input.get(CONF_REOPEN))
-        if not self._repo_offered or reopen:
-            # Each launch opens another box on the TV, so only once unless asked again.
+        if not self._repo_offered:
             self._repo_offered = True
             try:
                 await async_open_add_repository(self.hass, self._tv_entity_id)
@@ -111,7 +108,7 @@ class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = "app_missing"  # checked again, still not installed
         return self.async_show_form(
             step_id="install",
-            data_schema=vol.Schema({vol.Optional(CONF_REOPEN, default=False): bool}),
+            data_schema=vol.Schema({}),
             errors=errors,
             description_placeholders={"tv": self._title, "repo_url": HOMEBREW_REPO_URL},
         )

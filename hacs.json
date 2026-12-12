@@ -1,5 +1,5 @@
 {
-  "name": "TV Now Playing (LG webOS)",
+  "name": "webOS Now Playing",
   "homeassistant": "2024.8.0",
   "render_readme": true
 }

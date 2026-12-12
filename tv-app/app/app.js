@@ -1,4 +1,4 @@
-/* TV Now Playing: Homebrew Channel app around the tv-now-playing reporter.
+/* webOS Now Playing: Homebrew Channel app around the tv-now-playing reporter.
  *
  * - Launched by Home Assistant with params.webhook_url (webostv.command -> system.launcher/launch):
  *   shows the address and saves it only after the user confirms on the remote.

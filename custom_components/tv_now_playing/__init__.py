@@ -1,4 +1,4 @@
-"""TV Now Playing: shows what a rooted LG webOS TV is playing, reported by its TV Now Playing app.
+"""webOS Now Playing: shows what a rooted LG webOS TV is playing, reported by its webOS Now Playing app.
 
 The TV pushes JSON reports to a webhook; entities are linked to the TV's existing device (matched
 by its network connections), so they appear on the LG webOS device page.
@@ -41,7 +41,7 @@ type TVNowPlayingConfigEntry = ConfigEntry[TVNowPlayingData]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TVNowPlayingConfigEntry) -> bool:
-    """Set up TV Now Playing from a config entry."""
+    """Set up webOS Now Playing from a config entry."""
     tv_entity_id: str = entry.data[CONF_TV_ENTITY]
     webhook_id: str = entry.data[CONF_WEBHOOK_ID]
 

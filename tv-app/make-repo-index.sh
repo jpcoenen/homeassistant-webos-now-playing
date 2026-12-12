@@ -16,7 +16,7 @@ MANIFEST=$(cat <<JSON
   "id": "$ID",
   "version": "$VER",
   "type": "web",
-  "title": "TV Now Playing",
+  "title": "webOS Now Playing",
   "appDescription": "Reports what's playing on this TV (app, title, episode, position) to Home Assistant.",
   "iconUri": "$RAW/tv-app/app/largeIcon.png",
   "sourceUrl": "$GH",
@@ -34,7 +34,7 @@ cat > homebrew/apps.json <<JSON
   "packages": [
     {
       "id": "$ID",
-      "title": "TV Now Playing",
+      "title": "webOS Now Playing",
       "iconUri": "$RAW/tv-app/app/largeIcon.png",
       "manifestUrl": "$RAW/homebrew/manifest.json",
       "manifest": $(printf '%s' "$MANIFEST" | sed '2,$s/^/      /'),

@@ -1,13 +1,13 @@
-# TV Now Playing for LG webOS
+# webOS Now Playing
 
 Shows in Home Assistant exactly what is playing on a rooted LG webOS TV: not just the app, but the title, episode, channel, picture, position and length.
 
 It has two parts:
 
-- **TV Now Playing**, a Homebrew Channel app on the TV. It runs a small background reporter that reads what is playing and posts it to Home Assistant.
+- **webOS Now Playing**, a Homebrew Channel app on the TV. It runs a small background reporter that reads what is playing and posts it to Home Assistant.
 - **The `tv_now_playing` integration** for Home Assistant. It adds a **Now playing** media player and a **Connect TV app** button to your existing LG webOS TV device.
 
-## What it reads
+## Supported apps
 
 | App | Details |
 | --- | --- |
@@ -24,11 +24,43 @@ Everything is read locally on the TV and read-only. No account tokens are read, 
 - Home Assistant 2024.8 or newer, with the TV set up through the **LG webOS Smart TV** integration.
 - Home Assistant must be reachable from the TV via its local URL (Settings > System > Network).
 
-## 1. Install the TV app
+## Easy setup
 
-The easiest way: skip this step. When you set up the integration (step 3) and the app is missing, Home Assistant opens Homebrew Channel on the TV with this repository already filled in. You only press **Add repository** and then install **TV Now Playing**.
+You only need the Home Assistant side; Home Assistant installs the TV side with your help on the TV. Have the TV on and the remote at hand.
 
-By hand:
+### 1. Install the integration with HACS
+
+1. In Home Assistant, go to **HACS**, open the menu (three dots) and choose **Custom repositories**.
+2. Add `https://github.com/jpcoenen/homeassistant-webos-now-playing` with type **Integration**.
+3. Download **webOS Now Playing**, then restart Home Assistant.
+
+### 2. Add the integration
+
+1. Go to **Settings > Devices & services > Add integration** and pick **webOS Now Playing**.
+2. Choose your LG webOS TV and press **Submit**.
+
+### 3. Install the TV app
+
+If the TV app isn't installed yet, Home Assistant opens Homebrew Channel on the TV with an **Add repository** box, already filled in with this project's repository. On the TV:
+
+1. Select **Add repository**. If the repository is already in Homebrew Channel's list, press **Back** instead.
+2. Go back to the app list and press the **refresh** button at the top right, so the new repository is loaded.
+3. Install **webOS Now Playing**.
+
+Then press **Submit** in Home Assistant.
+
+### 4. Connect
+
+1. webOS Now Playing opens on the TV and asks whether to connect to your Home Assistant. Press **Left**, then **OK**.
+2. Setup finishes by itself as soon as the TV reports in.
+
+You now have a **Now playing** media player and a **Connect TV app** button on the TV's device page. The TV app starts by itself at every boot, and updates show up in Homebrew Channel.
+
+## Manual setup
+
+Use these steps if you'd rather not use HACS, or want to install the TV app yourself first.
+
+### Install the TV app by hand
 
 1. On the TV, open **Homebrew Channel** and go to **Settings**.
 2. Add this repository:
@@ -37,31 +69,24 @@ By hand:
    https://raw.githubusercontent.com/jpcoenen/homeassistant-webos-now-playing/main/homebrew/apps.json
    ```
 
-3. Go back to the app list and install **TV Now Playing**.
+   Tip: the LG ThinQ app on your phone can act as a keyboard for the TV.
+3. Go back to the app list, press the **refresh** button at the top right, and install **webOS Now Playing**.
 
-Updates show up in Homebrew Channel the same way.
+You can also download the `.ipk` from the [latest release](https://github.com/jpcoenen/homeassistant-webos-now-playing/releases/latest) and install it with your usual webOS developer tools. You then won't get updates through Homebrew Channel.
 
-## 2. Install the integration
+### Install the integration by hand
 
-With [HACS](https://hacs.xyz):
+1. Download the source of the [latest release](https://github.com/jpcoenen/homeassistant-webos-now-playing/releases/latest).
+2. Copy its `custom_components/tv_now_playing` folder into your Home Assistant `config/custom_components` folder.
+3. Restart Home Assistant.
 
-1. Go to **HACS**, open the menu (three dots) and choose **Custom repositories**.
-2. Add `https://github.com/jpcoenen/homeassistant-webos-now-playing` with type **Integration**.
-3. Download **TV Now Playing (LG webOS)**, then restart Home Assistant.
+### Connect
 
-Without HACS, copy `custom_components/tv_now_playing` into your `config/custom_components` folder, then restart.
+Add the integration as in [step 2](#2-add-the-integration) of the easy setup. With the TV app already installed, setup goes straight to [connecting](#4-connect).
 
-## 3. Set it up
+### Reconnect later
 
-With the TV on and the remote at hand:
-
-1. Go to **Settings > Devices & services > Add integration** and pick **TV Now Playing**.
-2. Choose your LG webOS TV.
-3. Home Assistant checks that the TV app is installed. If it isn't, Homebrew Channel opens on the TV with an **Add repository** box already filled in. Select **Add repository**, install **TV Now Playing** from the app list, then press **Submit** in Home Assistant.
-4. TV Now Playing opens on the TV and asks whether to connect to your Home Assistant. Press **Left**, then **OK**.
-5. Setup finishes by itself as soon as the TV reports in.
-
-The TV app starts by itself at every boot. To reconnect later, for example after changing Home Assistant's address, press **Connect TV app** on the TV's device page.
+To reconnect, for example after changing Home Assistant's address, press **Connect TV app** on the TV's device page. Then press **Left** and **OK** on the TV.
 
 ## Building
 
@@ -74,7 +99,7 @@ cargo build --release
 BIN=target/armv7-unknown-linux-musleabihf/release/nowplaying bash build-ipk.sh   # Linux or WSL
 ```
 
-To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.toml` and `custom_components/tv_now_playing/manifest.json`, then push a tag such as `v0.2.1`. The release workflow does the rest:
+To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.toml` and `custom_components/tv_now_playing/manifest.json`, then push a tag such as `v0.2.2`. The release workflow does the rest:
 
 - builds the IPK and attaches it to a GitHub release;
 - updates `homebrew/apps.json`, so Homebrew Channel offers the new version;

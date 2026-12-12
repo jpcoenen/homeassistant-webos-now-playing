@@ -23,7 +23,7 @@ cat > "$P/packageinfo.json" <<EOF
 {
   "app": "$ID",
   "id": "$ID",
-  "loc_name": "TV Now Playing",
+  "loc_name": "webOS Now Playing",
   "package_format_version": 2,
   "vendor": "Homebrew",
   "version": "$VER"
