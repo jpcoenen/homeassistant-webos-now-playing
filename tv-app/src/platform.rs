@@ -1,0 +1,194 @@
+use crate::playback::PlayState;
+use serde_json::Value;
+use std::fs::{self, File};
+use std::process::{Command, Stdio};
+
+pub(crate) fn luna(uri: &str, payload: &str) -> Value {
+    Command::new("luna-send")
+        .args(["-n", "1", "-w", "3000", uri, payload])
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+        .unwrap_or(Value::Null)
+}
+
+pub(crate) fn foreground_app_id() -> Option<String> {
+    luna("luna://com.webos.applicationManager/getForegroundAppInfo", "{}")["appId"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+pub(crate) fn app_titles() -> Vec<(String, String)> {
+    let apps = luna("luna://com.webos.applicationManager/listApps", "{}");
+    apps["apps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| Some((a["id"].as_str()?.to_string(), a["title"].as_str()?.to_string())))
+        .collect()
+}
+
+pub(crate) fn parse_acb_state(v: &Value) -> Option<PlayState> {
+    for a in v["acbs"].as_array().into_iter().flatten() {
+        match a["playStateNow"].as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("playing") => return Some(PlayState::Playing),
+            Some("paused") => return Some(PlayState::Paused),
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(crate) fn acb_state(acb_uri: &str) -> Option<PlayState> {
+    parse_acb_state(&luna(acb_uri, "{}"))
+}
+
+/// Parse the newest decoded video frame timestamp from LG's `/proc/lxvdec/last_created/status`.
+/// The proc file streams: a read starts with the tail of the previous record, then
+/// `#ENDOFREAD_n` and a fresh record. The last timestamp line is the current one.
+pub(crate) fn parse_decoder_time(s: &str) -> Option<f64> {
+    let ns: u64 = s
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("current_decoded.timestamp="))?
+        .trim()
+        .parse()
+        .ok()?;
+    let secs = ns as f64 / 1e9;
+    (secs > 0.0 && secs < 1e6).then_some(secs)
+}
+
+/// Media time of the newest decoded video frame, from LG's video decoder driver. The timestamps are
+/// the stream's own (MSE) media times, so this is the real position, also after seeks. Read-only.
+pub(crate) fn decoder_time() -> Option<f64> {
+    let s = fs::read_to_string("/proc/lxvdec/last_created/status").ok()?;
+    parse_decoder_time(&s)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Region {
+    pub start: u64,
+    pub end: u64,
+    pub perms: String,
+    pub name: String,
+}
+
+pub(crate) fn parse_maps(s: &str) -> Vec<Region> {
+    s.lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let (range, perms) = (it.next()?, it.next()?);
+            let name = it.nth(3).unwrap_or("").to_string();
+            let (a, b) = range.split_once('-')?;
+            Some(Region {
+                start: u64::from_str_radix(a, 16).ok()?,
+                end: u64::from_str_radix(b, 16).ok()?,
+                perms: perms.to_string(),
+                name,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn maps(pid: u32) -> Vec<Region> {
+    let s = fs::read_to_string(format!("/proc/{}/maps", pid)).unwrap_or_default();
+    parse_maps(&s)
+}
+
+/// Read-only copy of part of another process's memory.
+#[cfg(unix)]
+pub(crate) fn read_mem(f: &File, start: u64, end: u64) -> Option<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+    let len = usize::try_from(end.checked_sub(start)?).ok()?;
+    let mut buf = vec![0u8; len];
+    f.read_exact_at(&mut buf, start).ok()?;
+    Some(buf)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn read_mem(_f: &File, _start: u64, _end: u64) -> Option<Vec<u8>> {
+    None
+}
+
+pub(crate) fn read_named(pid: u32, name: &str) -> Option<Vec<u8>> {
+    let r = maps(pid).into_iter().find(|r| r.name == name && r.perms.starts_with('r'))?;
+    let f = File::open(format!("/proc/{}/mem", pid)).ok()?;
+    read_mem(&f, r.start, r.end)
+}
+
+pub(crate) fn pids() -> impl Iterator<Item = u32> {
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+}
+
+pub(crate) fn comm(pid: u32) -> Option<String> {
+    fs::read_to_string(format!("/proc/{}/comm", pid)).ok().map(|c| c.trim().to_string())
+}
+
+pub(crate) fn cmdline(pid: u32) -> String {
+    fs::read(format!("/proc/{}/cmdline", pid))
+        .map(|b| String::from_utf8_lossy(&b).replace('\0', " "))
+        .unwrap_or_default()
+}
+
+pub(crate) fn alive(pid: u32) -> bool {
+    fs::metadata(format!("/proc/{}", pid)).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_acb_handles_states_and_case() {
+        assert_eq!(
+            parse_acb_state(&json!({"acbs": [{"playStateNow": "PLAYING"}]})),
+            Some(PlayState::Playing)
+        );
+        assert_eq!(
+            parse_acb_state(&json!({"acbs": [{"playStateNow": "stopped"}, {"playStateNow": "Paused"}]})),
+            Some(PlayState::Paused)
+        );
+        assert_eq!(parse_acb_state(&json!({"acbs": [{"playStateNow": "stopped"}]})), None);
+        assert_eq!(parse_acb_state(&Value::Null), None);
+    }
+
+    #[test]
+    fn parse_decoder_time_picks_newest_valid_timestamp() {
+        let sample = "\
+current_decoded.timestamp=12000000000
+#ENDOFREAD_1
+current_decoded.timestamp=45500000000
+other=123
+";
+        assert_eq!(parse_decoder_time(sample), Some(45.5));
+        assert_eq!(parse_decoder_time("current_decoded.timestamp=0\n"), None);
+        assert_eq!(parse_decoder_time("current_decoded.timestamp=1000000000000000\n"), None);
+        assert_eq!(parse_decoder_time("no timestamp here"), None);
+    }
+
+    #[test]
+    fn parse_maps_extracts_named_and_anonymous_regions() {
+        let sample = "\
+00400000-00410000 r-xp 00000000 08:01 1234 /usr/bin/app
+01000000-01080000 rw-p 00000000 00:00 0 [heap]
+b0000000-b0080000 rw-p 00000000 00:00 0
+malformed-line
+";
+        let regions = parse_maps(sample);
+        assert_eq!(
+            regions,
+            vec![
+                Region { start: 0x0040_0000, end: 0x0041_0000, perms: "r-xp".into(), name: "/usr/bin/app".into() },
+                Region { start: 0x0100_0000, end: 0x0108_0000, perms: "rw-p".into(), name: "[heap]".into() },
+                Region { start: 0xb000_0000, end: 0xb008_0000, perms: "rw-p".into(), name: "".into() },
+            ]
+        );
+    }
+}

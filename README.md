@@ -85,6 +85,6 @@ To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.tom
 | Path | What |
 | --- | --- |
 | `custom_components/tv_now_playing/` | Home Assistant integration (installed by HACS) |
-| `tv-app/src/main.rs` | Reporter that runs on the TV |
+| `tv-app/src/` | Reporter that runs on the TV (with per-app detectors under `apps/`) |
 | `tv-app/app/` | Homebrew Channel web app: connect screen, status, start at boot |
 | `homebrew/apps.json` | Homebrew Channel repository index, written by the release workflow |
