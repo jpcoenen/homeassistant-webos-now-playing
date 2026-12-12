@@ -63,11 +63,11 @@ You can also download the `.ipk` from the [latest release](https://github.com/jp
 
 ### Connect
 
-Add the **webOS Now Playing** integration and pick your TV. With the TV app already installed, it opens on the TV straight away: press **Left**, then **OK**.
+Add the **webOS Now Playing** integration and pick your TV. With the TV app already installed, it opens on the TV straight away: select **Connect**.
 
 ### Reconnect later
 
-To reconnect, for example after changing Home Assistant's address, press **Connect TV app** on the TV's device page. Then press **Left** and **OK** on the TV.
+To reconnect, for example after changing Home Assistant's address, press **Connect TV app** on the TV's device page. Then select **Connect** on the TV.
 
 ## Building
 

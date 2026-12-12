@@ -5,7 +5,7 @@
             this project's repository filled in, then "check again".
    homebrew: only shown when Homebrew Channel itself is missing; "check again".
 2. connect: HA opens the TV app with a freshly generated webhook address and shows a spinner
-            until the TV's first report arrives on that webhook (the user pressed OK on the TV).
+            until the TV's first report arrives on that webhook (the user selected Connect on the TV).
 3. failed:  the reason (app missing, cancelled/no answer, ...) with a retry.
 """
 
@@ -34,7 +34,7 @@ from .connect import (
 )
 from .const import CONF_TV_ENTITY, CONF_WEBHOOK_ID, DOMAIN, HOMEBREW_REPO_URL
 
-CONNECT_TIMEOUT = 120  # seconds to press OK on the TV
+CONNECT_TIMEOUT = 120  # seconds to select Connect on the TV
 
 
 class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "webOS Now Playing",
-        "description": "Pick the LG webOS TV that runs the webOS Now Playing app. The TV must be on: setup opens the app on it and asks you to confirm with OK on the remote.",
+        "description": "Pick the LG webOS TV that runs the webOS Now Playing app. The TV must be on: setup opens the app on it and asks you to select Connect.",
         "data": {
           "tv_entity_id": "TV"
         },
@@ -21,11 +21,11 @@
       },
       "failed": {
         "title": "TV not connected",
-        "description": "Connecting {tv} didn't work. Press Submit to try again: the app opens on the TV, then press Left and OK on the remote."
+        "description": "Connecting {tv} didn't work. Press Submit to try again: the app opens on the TV, then select **Connect** there."
       }
     },
     "progress": {
-      "press_ok": "webOS Now Playing is opening on {tv}. On the TV, press **Left** and then **OK** to connect (focus starts on Cancel). This page continues by itself once the TV reports in."
+      "press_ok": "webOS Now Playing is opening on {tv}. On the TV, select **Connect**. This page continues by itself once the TV reports in."
     },
     "error": {
       "no_device": "This media player has no device in Home Assistant.",
@@ -33,7 +33,7 @@
       "app_missing": "webOS Now Playing still isn't installed on the TV.",
       "homebrew_missing": "Homebrew Channel is not installed on the TV. webOS Now Playing needs a rooted TV with Homebrew Channel.",
       "launch_failed": "The TV refused to open webOS Now Playing. Is it installed and is the TV on?",
-      "no_answer": "The TV did not report in within 2 minutes. Was OK pressed on the TV?",
+      "no_answer": "The TV did not report in within 2 minutes. Was Connect selected on the TV?",
       "no_url": "Home Assistant has no local URL. Set one under Settings > System > Network.",
       "unknown": "Something went wrong while connecting. Check the Home Assistant log.",
       "repo_open_failed": "Couldn't open Homebrew Channel on the TV. Add the repository above in Homebrew Channel's settings by hand."

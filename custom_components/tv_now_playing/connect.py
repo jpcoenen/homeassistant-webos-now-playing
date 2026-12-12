@@ -40,7 +40,7 @@ class ConnectError(HomeAssistantError):
 
 
 async def async_launch_tv_app(hass: HomeAssistant, tv_entity_id: str, webhook_id: str) -> None:
-    """Open the app on the TV with the local webhook URL; the user confirms with OK on the TV."""
+    """Open the app on the TV with the local webhook URL; the user confirms with Connect on the TV."""
     try:
         # Local address only: the TV reaches Home Assistant on the home network.
         url = webhook.async_generate_url(hass, webhook_id, allow_external=False, prefer_external=False)
