@@ -26,8 +26,14 @@ Everything is read locally on the TV and read-only. No account tokens are read, 
 
 ## Easy setup
 
-1. In HACS, add `https://github.com/jpcoenen/homeassistant-webos-now-playing` as a custom repository (type **Integration**), download **webOS Now Playing** and restart Home Assistant.
-2. With the TV on, add the **webOS Now Playing** integration and follow the steps.
+1. In HACS, add this custom repository with type **Integration**:
+
+   ```
+   https://github.com/jpcoenen/homeassistant-webos-now-playing
+   ```
+
+2. Download **webOS Now Playing** and restart Home Assistant.
+3. With the TV on, go to **Settings > Devices & services**, add **webOS Now Playing** and follow the steps.
 
 ## Manual setup
 
