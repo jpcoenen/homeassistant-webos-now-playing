@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TV Now Playing</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; background: #11161d; color: #e8edf3;
+    font-family: "LG Smart UI", "Museo Sans", Arial, sans-serif; overflow: hidden; }
+  .screen { display: none; padding: 140px 200px; }
+  .screen.on { display: block; }
+  h1 { font-size: 64px; font-weight: 600; margin: 0 0 48px; }
+  p { font-size: 34px; line-height: 1.5; margin: 0 0 24px; color: #b8c2cf; max-width: 1400px; }
+  .addr { font-family: monospace; font-size: 34px; color: #fff; background: #1f2834; padding: 20px 28px;
+    border-radius: 12px; display: inline-block; margin: 8px 0 40px; word-break: break-all; max-width: 1450px; }
+  /* The TV's web engine is Chromium 53: no CSS grid or flex gap. */
+  .row { margin-top: 24px; }
+  .btn { display: inline-block; margin-right: 32px; font-size: 36px; padding: 22px 56px; border-radius: 14px;
+    background: #2a3442; color: #e8edf3; border: 4px solid transparent; }
+  .btn.focus { border-color: #fff; background: #3b82f6; color: #fff; }
+  table.kv { font-size: 34px; margin: 0 0 40px; border-collapse: collapse; }
+  table.kv td { padding: 9px 32px 9px 0; vertical-align: top; }
+  table.kv td.k { color: #8a96a6; width: 360px; } table.kv td.v { color: #fff; word-break: break-all; }
+  .ok { color: #5ad38a; } .bad { color: #f0b44c; } .err { color: #ff7a7a; }
+  .hint { font-size: 28px; color: #7d8898; }
+</style>
+</head>
+<body>
+  <div id="confirm" class="screen">
+    <h1>Connect to this Home Assistant?</h1>
+    <p>Home Assistant asked this TV to report what's playing to:</p>
+    <div class="addr" id="confirm-url"></div>
+    <p>Only press OK if you just started this from your own Home Assistant.</p>
+    <div class="row">
+      <div class="btn" id="btn-ok">OK, connect</div>
+      <div class="btn" id="btn-cancel">Cancel</div>
+    </div>
+  </div>
+
+  <div id="status" class="screen">
+    <h1>TV Now Playing</h1>
+    <table class="kv">
+      <tr><td class="k">Home Assistant</td><td class="v" id="st-ha">…</td></tr>
+      <tr><td class="k">Reporter</td><td class="v" id="st-run">…</td></tr>
+      <tr><td class="k">Start at boot</td><td class="v" id="st-boot">…</td></tr>
+      <tr><td class="k">Last sent</td><td class="v" id="st-last">…</td></tr>
+    </table>
+    <p class="hint" id="st-msg">To connect or reconnect, run the "TV now playing: connect" script in Home Assistant.</p>
+    <div class="row">
+      <div class="btn" id="btn-close">Close</div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

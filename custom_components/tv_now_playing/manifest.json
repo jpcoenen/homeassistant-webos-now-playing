@@ -1,0 +1,14 @@
+{
+  "domain": "tv_now_playing",
+  "name": "TV Now Playing",
+  "after_dependencies": ["webostv"],
+  "codeowners": ["@jpcoenen"],
+  "config_flow": true,
+  "dependencies": ["webhook"],
+  "documentation": "https://github.com/jpcoenen/homeassistant-webos-now-playing",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/jpcoenen/homeassistant-webos-now-playing/issues",
+  "requirements": [],
+  "version": "0.2.0"
+}

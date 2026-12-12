@@ -1,0 +1,6 @@
+# The LG C9 runs 32-bit ARM userland on a 64-bit kernel; a static musl binary runs there as-is.
+[build]
+target = "armv7-unknown-linux-musleabihf"
+
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"

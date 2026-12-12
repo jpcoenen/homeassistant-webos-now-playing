@@ -1,0 +1,5 @@
+/tv-app/target/
+/tv-app/dist/
+/dist/
+__pycache__/
+*.pyc

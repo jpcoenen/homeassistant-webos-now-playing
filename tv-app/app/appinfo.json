@@ -1,0 +1,14 @@
+{
+  "id": "dev.homebrew.tvnowplaying",
+  "version": "0.2.0",
+  "vendor": "Homebrew",
+  "type": "web",
+  "main": "index.html",
+  "title": "TV Now Playing",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#1c2430",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true
+}

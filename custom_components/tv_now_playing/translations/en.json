@@ -1,0 +1,40 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "TV Now Playing",
+        "description": "Pick the LG webOS TV that runs the TV Now Playing app. The TV must be on: setup opens the app on it and asks you to confirm with OK on the remote.",
+        "data": {
+          "tv_entity_id": "TV"
+        },
+        "data_description": {
+          "tv_entity_id": "The TV's media player from the LG webOS integration."
+        }
+      },
+      "install": {
+        "title": "Install the TV app first",
+        "description": "TV Now Playing isn't installed on {tv}. On the TV, open Homebrew Channel, go to Settings and add this repository:\n\n`{repo_url}`\n\nThen install TV Now Playing from the app list and press Submit here to check again."
+      },
+      "failed": {
+        "title": "TV not connected",
+        "description": "Connecting {tv} didn't work. Press Submit to try again: the app opens on the TV, then press Left and OK on the remote."
+      }
+    },
+    "progress": {
+      "press_ok": "TV Now Playing is opening on {tv}. On the TV, press **Left** and then **OK** to connect (focus starts on Cancel). This page continues by itself once the TV reports in."
+    },
+    "error": {
+      "no_device": "This media player has no device in Home Assistant.",
+      "tv_off": "The TV is off or unreachable. Turn it on and try again.",
+      "app_missing": "TV Now Playing is not installed on the TV.",
+      "homebrew_missing": "Homebrew Channel is not installed on the TV. TV Now Playing needs a rooted TV with Homebrew Channel.",
+      "launch_failed": "The TV refused to open TV Now Playing. Is it installed and is the TV on?",
+      "no_answer": "The TV did not report in within 2 minutes. Was OK pressed on the TV?",
+      "no_url": "Home Assistant has no local URL. Set one under Settings > System > Network.",
+      "unknown": "Something went wrong while connecting. Check the Home Assistant log."
+    },
+    "abort": {
+      "already_configured": "This TV is already set up."
+    }
+  }
+}

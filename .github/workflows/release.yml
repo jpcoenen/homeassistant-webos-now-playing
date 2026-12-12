@@ -1,0 +1,63 @@
+# Push a tag like v0.2.0 to release. This workflow:
+#   1. checks that the tag matches the integration, TV app and Cargo versions,
+#   2. cross-builds the TV reporter and packages the Homebrew Channel IPK,
+#   3. creates the GitHub release with the IPK (HACS installs the integration from the tag),
+#   4. updates homebrew/apps.json on main so Homebrew Channel offers the new IPK.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check versions
+        id: ver
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          app=$(jq -r .version tv-app/app/appinfo.json)
+          ha=$(jq -r .version custom_components/tv_now_playing/manifest.json)
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' tv-app/Cargo.toml | head -1)
+          echo "tag=$VER app=$app integration=$ha cargo=$crate"
+          [ "$app" = "$VER" ] && [ "$ha" = "$VER" ] && [ "$crate" = "$VER" ] \
+            || { echo "::error::Set version $VER in appinfo.json, manifest.json and Cargo.toml"; exit 1; }
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-musleabihf
+
+      - name: Build reporter
+        working-directory: tv-app
+        run: cargo build --release --locked
+
+      - name: Package IPK
+        working-directory: tv-app
+        run: BIN=target/armv7-unknown-linux-musleabihf/release/nowplaying bash build-ipk.sh
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" tv-app/dist/*.ipk \
+            --title "$GITHUB_REF_NAME" --generate-notes
+
+      - name: Update Homebrew Channel index on main
+        run: |
+          IPK=$(ls tv-app/dist/*.ipk)
+          cp "$IPK" "$RUNNER_TEMP/"
+          git fetch origin main
+          git checkout -B main origin/main
+          bash tv-app/make-repo-index.sh "$RUNNER_TEMP/$(basename "$IPK")" "${{ steps.ver.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add homebrew
+          git commit -m "Homebrew Channel index for $GITHUB_REF_NAME"
+          git push origin main
