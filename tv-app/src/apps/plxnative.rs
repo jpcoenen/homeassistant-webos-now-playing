@@ -280,6 +280,7 @@ impl PlxNative {
             content_id: Some(rk.to_string()),
             position,
             duration,
+            live: Some(false),
             ..Playback::default()
         };
         if let Some(m) = meta {
@@ -427,6 +428,7 @@ mod tests {
                 "series": "Ted Lasso",
                 "season": 3,
                 "episode": 10,
+                "live": false,
             })
         );
 

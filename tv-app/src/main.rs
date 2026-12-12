@@ -15,8 +15,10 @@ mod platform;
 mod playback;
 
 use apps::{Detector, Poll};
+use platform::ExeStat;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -142,8 +144,92 @@ impl Webhook {
     }
 }
 
+// ------------------------------------------------------------------ self-restart on IPK update
+
+const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+const REPLACE_SETTLE: Duration = Duration::from_secs(5);
+const UNINSTALL_GRACE: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateAction {
+    KeepRunning,
+    Restart,
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingUpdate {
+    Replaced { stat: ExeStat, since: Instant },
+    Removed { since: Instant },
+}
+
+/// Watches the binary on disk so Homebrew Channel IPK updates take effect automatically
+/// without requiring a TV reboot or reopening the app.
+struct UpdateWatcher {
+    path: PathBuf,
+    initial: ExeStat,
+    last_check: Instant,
+    pending: Option<PendingUpdate>,
+}
+
+impl UpdateWatcher {
+    fn from_self(now: Instant) -> Option<Self> {
+        let (path, initial) = platform::self_exe()?;
+        Some(Self { path, initial, last_check: now, pending: None })
+    }
+
+    fn check(&mut self, now: Instant) -> UpdateAction {
+        if now.saturating_duration_since(self.last_check) < UPDATE_CHECK_INTERVAL {
+            return UpdateAction::KeepRunning;
+        }
+        self.last_check = now;
+        let disk = platform::stat_exe(&self.path);
+        let deleted = platform::self_exe_deleted();
+        self.step(disk, deleted, now)
+    }
+
+    fn step(&mut self, disk: Option<ExeStat>, self_deleted: bool, now: Instant) -> UpdateAction {
+        match disk {
+            Some(st) if (st.dev, st.ino) == (self.initial.dev, self.initial.ino) && !self_deleted => {
+                self.pending = None;
+                UpdateAction::KeepRunning
+            }
+            Some(st) => {
+                if let Some(PendingUpdate::Replaced { stat, since }) = self.pending {
+                    if stat == st && st.executable && st.size > 0 && now.saturating_duration_since(since) >= REPLACE_SETTLE {
+                        // Reset `since` in case execve fails and we need to retry later.
+                        self.pending = Some(PendingUpdate::Replaced { stat: st, since: now });
+                        return UpdateAction::Restart;
+                    }
+                }
+                // Wait for the new binary's size/inode/mode to settle before exec'ing.
+                if !matches!(self.pending, Some(PendingUpdate::Replaced { stat, .. }) if stat == st) {
+                    self.pending = Some(PendingUpdate::Replaced { stat: st, since: now });
+                }
+                UpdateAction::KeepRunning
+            }
+            None => {
+                if !self_deleted {
+                    return UpdateAction::KeepRunning;
+                }
+                match self.pending {
+                    Some(PendingUpdate::Removed { since }) if now.saturating_duration_since(since) >= UNINSTALL_GRACE => {
+                        UpdateAction::Exit
+                    }
+                    Some(PendingUpdate::Removed { .. }) => UpdateAction::KeepRunning,
+                    _ => {
+                        self.pending = Some(PendingUpdate::Removed { since: now });
+                        UpdateAction::KeepRunning
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let raw_args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let args: Vec<String> = raw_args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let once = args.iter().any(|a| a == "once");
     let config = args.iter().position(|a| a == "--config").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let cfg = load_config(config);
@@ -160,10 +246,25 @@ fn main() {
 
     log(&format!("webos-now-playing started (interval {}s)", tv.cfg.interval));
     let mut out = Webhook::new(&tv.cfg);
+    let mut watcher = UpdateWatcher::from_self(Instant::now());
     loop {
         let t0 = Instant::now();
         let snap = tv.snapshot();
         out.update(&snap);
+        if let Some(w) = watcher.as_mut() {
+            match w.check(t0) {
+                UpdateAction::KeepRunning => {}
+                UpdateAction::Restart => {
+                    log("binary updated, restarting");
+                    let err = platform::exec_replace(&w.path, &raw_args);
+                    log(&format!("restart failed: {}", err));
+                }
+                UpdateAction::Exit => {
+                    log("binary removed, exiting");
+                    return;
+                }
+            }
+        }
         if tv.cfg.debug {
             log(&format!("cycle {} ms", t0.elapsed().as_millis()));
         }
@@ -223,5 +324,42 @@ mod tests {
             Ok(())
         });
         assert_eq!(sent.len(), 3);
+    }
+
+    #[test]
+    fn update_watcher_restarts_after_new_binary_settles_and_exits_on_uninstall() {
+        let t0 = Instant::now();
+        let orig = ExeStat { dev: 1, ino: 100, size: 2_900_000, executable: true };
+        let mut w = UpdateWatcher {
+            path: PathBuf::from("/app/nowplaying"),
+            initial: orig,
+            last_check: t0,
+            pending: None,
+        };
+
+        // Unchanged binary: keep running.
+        assert_eq!(w.step(Some(orig), false, t0 + Duration::from_secs(15)), UpdateAction::KeepRunning);
+
+        // Mid-extract: non-executable or growing new inode does not trigger immediate restart.
+        let partial = ExeStat { dev: 1, ino: 200, size: 500_000, executable: false };
+        assert_eq!(w.step(Some(partial), true, t0 + Duration::from_secs(30)), UpdateAction::KeepRunning);
+
+        // Finished extract + chmod: first observation records settle start, next settled check restarts.
+        let ready = ExeStat { dev: 1, ino: 200, size: 2_990_000, executable: true };
+        assert_eq!(w.step(Some(ready), true, t0 + Duration::from_secs(35)), UpdateAction::KeepRunning);
+        assert_eq!(w.step(Some(ready), true, t0 + Duration::from_secs(39)), UpdateAction::KeepRunning);
+        assert_eq!(w.step(Some(ready), true, t0 + Duration::from_secs(40)), UpdateAction::Restart);
+
+        // Uninstalled: waits UNINSTALL_GRACE before exiting, ignores transient missing if not deleted.
+        let mut w2 = UpdateWatcher {
+            path: PathBuf::from("/app/nowplaying"),
+            initial: orig,
+            last_check: t0,
+            pending: None,
+        };
+        assert_eq!(w2.step(None, false, t0 + Duration::from_secs(15)), UpdateAction::KeepRunning);
+        assert_eq!(w2.step(None, true, t0 + Duration::from_secs(30)), UpdateAction::KeepRunning);
+        assert_eq!(w2.step(None, true, t0 + Duration::from_secs(89)), UpdateAction::KeepRunning);
+        assert_eq!(w2.step(None, true, t0 + Duration::from_secs(90)), UpdateAction::Exit);
     }
 }

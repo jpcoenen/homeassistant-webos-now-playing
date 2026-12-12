@@ -291,6 +291,7 @@ fn build_playback(report: &Report, meta: Option<&ItemMeta>) -> Playback {
         content_id: Some(report.key.clone()),
         position: Some(report.time.max(0) / 1000),
         duration: (report.duration > 0).then_some(report.duration / 1000),
+        live: Some(false),
         ..Playback::default()
     };
     if let Some(m) = meta {
@@ -436,6 +437,7 @@ mod tests {
                 "series": "Severance",
                 "season": 1,
                 "episode": 1,
+                "live": false,
             })
         );
 

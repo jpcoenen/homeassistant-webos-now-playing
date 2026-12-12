@@ -25,6 +25,12 @@ struct PosTrack {
     tick: Instant,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PlayerDetails {
+    duration: Option<f64>,
+    is_live: bool,
+}
+
 pub(crate) struct YouTube {
     watch_re: BRegex,
     stats_re: BRegex,
@@ -33,8 +39,8 @@ pub(crate) struct YouTube {
     /// the media time (`cmt`) and length (`len`) every 10-40 s; in between we count forward while
     /// the TV reports playing. Used only when the decoder gives no timestamp.
     pos: Option<PosTrack>,
-    /// Video length per id from YouTube's player API (when the playback reports don't have it).
-    lengths: HashMap<String, (Option<f64>, Instant)>,
+    /// Video length & live flag per id from YouTube's player API (when playback reports don't give length).
+    details: HashMap<String, (Option<PlayerDetails>, Instant)>,
     /// Last video id actually observed in the heap, to ride out a brief rewrite cycle.
     last_vid: Option<(String, Instant)>,
 }
@@ -46,7 +52,7 @@ impl YouTube {
             stats_re: BRegex::new(r#"(?-u)api/stats/(?:watchtime|playback|qoe)\?[^\x00\s"]{0,1500}"#).unwrap(),
             meta_cache: HashMap::new(),
             pos: None,
-            lengths: HashMap::new(),
+            details: HashMap::new(),
             last_vid: None,
         }
     }
@@ -99,7 +105,7 @@ impl YouTube {
             if q.get("docid") != Some(&vid) {
                 continue;
             }
-            if let Some(l) = q.get("len").and_then(|s| s.parse::<f64>().ok()).filter(|l| l.is_finite() && *l >= 0.0) {
+            if let Some(l) = q.get("len").and_then(|s| s.parse::<f64>().ok()).filter(|l| l.is_finite() && *l > 0.0) {
                 len = Some(l);
             }
             let cmt = q.get("cmt").copied().unwrap_or("");
@@ -141,23 +147,23 @@ impl YouTube {
         out
     }
 
-    fn cached_length_with<F>(&mut self, vid: &str, now: Instant, fetch: F) -> Option<f64>
+    fn cached_details_with<F>(&mut self, vid: &str, now: Instant, fetch: F) -> Option<PlayerDetails>
     where
-        F: FnOnce(&str) -> Option<f64>,
+        F: FnOnce(&str) -> Option<PlayerDetails>,
     {
-        if let Some((len, at)) = self.lengths.get(vid) {
-            if len.is_some() || now.saturating_duration_since(*at) < LENGTH_RETRY {
-                return *len;
+        if let Some((det, at)) = self.details.get(vid) {
+            if det.is_some() || now.saturating_duration_since(*at) < LENGTH_RETRY {
+                return *det;
             }
         }
-        let len = fetch(vid).filter(|l| l.is_finite() && *l >= 0.0);
-        self.lengths.insert(vid.to_string(), (len, now));
-        len
+        let det = fetch(vid);
+        self.details.insert(vid.to_string(), (det, now));
+        det
     }
 
-    /// Length in seconds from YouTube's public player API (no account), cached; retried after 60 s.
-    fn length(&mut self, vid: &str, now: Instant) -> Option<f64> {
-        self.cached_length_with(vid, now, fetch_player_length)
+    /// Length & live flag from YouTube's public player API (no account), cached; retried after 60 s.
+    fn player_details(&mut self, vid: &str, now: Instant) -> Option<PlayerDetails> {
+        self.cached_details_with(vid, now, fetch_player_details)
     }
 
     fn cached_meta_with<F>(&mut self, vid: &str, fetch: F) -> (Option<String>, Option<String>)
@@ -181,7 +187,20 @@ impl YouTube {
     }
 }
 
-fn fetch_player_length(vid: &str) -> Option<f64> {
+fn parse_player_details(v: &Value) -> Option<PlayerDetails> {
+    let vd = v.get("videoDetails")?;
+    if !vd.is_object() {
+        return None;
+    }
+    let is_live = vd["isLive"].as_bool() == Some(true);
+    let duration = (!is_live)
+        .then(|| vd["lengthSeconds"].as_str().and_then(|s| s.parse::<f64>().ok()))
+        .flatten()
+        .filter(|l| l.is_finite() && *l > 0.0);
+    Some(PlayerDetails { duration, is_live })
+}
+
+fn fetch_player_details(vid: &str) -> Option<PlayerDetails> {
     let body = json!({
         "videoId": vid,
         "context": {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en"}}
@@ -191,7 +210,7 @@ fn fetch_player_length(vid: &str) -> Option<f64> {
         .ok()
         .filter(|(s, _)| *s == 200)
         .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v["videoDetails"]["lengthSeconds"].as_str().and_then(|s| s.parse::<f64>().ok()))
+        .and_then(|v| parse_player_details(&v))
 }
 
 fn fetch_oembed(vid: &str) -> Option<(Option<String>, Option<String>)> {
@@ -217,16 +236,21 @@ fn build_playback(
     channel: Option<String>,
     position: Option<i64>,
     len: Option<f64>,
+    live: Option<bool>,
 ) -> Playback {
     let picture = format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", vid);
+    let is_live = live == Some(true);
     Playback {
         state: state.unwrap_or(PlayState::Idle),
         title,
         channel,
         picture: Some(picture),
         content_id: Some(vid),
-        position,
-        duration: len.filter(|l| l.is_finite() && *l >= 0.0).map(|l| l.round() as i64),
+        position: (!is_live).then_some(position).flatten(),
+        duration: (!is_live)
+            .then(|| len.filter(|l| l.is_finite() && *l > 0.0).map(|l| l.round() as i64))
+            .flatten(),
+        live,
         ..Playback::default()
     }
 }
@@ -258,9 +282,19 @@ impl Detector for YouTube {
 
         let (title, channel) = self.meta(&vid);
         let (estimate, stats_len) = self.track_position(&heap, &vid, state == Some(PlayState::Playing), now);
-        let len = stats_len.or_else(|| self.length(&vid, now));
-        let position = select_position(platform::decoder_time(), estimate, len);
-        Some(build_playback(vid, state, title, channel, position, len))
+        let (len, live) = if let Some(l) = stats_len {
+            (Some(l), Some(false))
+        } else if let Some(d) = self.player_details(&vid, now) {
+            (d.duration, Some(d.is_live))
+        } else {
+            (None, None)
+        };
+        let position = if live == Some(true) {
+            None
+        } else {
+            select_position(platform::decoder_time(), estimate, len)
+        };
+        Some(build_playback(vid, state, title, channel, position, len, live))
     }
 }
 
@@ -387,25 +421,38 @@ mod tests {
         assert_eq!(yt.cached_meta_with("v1", |_| { meta_calls += 1; None }), (Some("T".into()), Some("C".into())));
         assert_eq!(meta_calls, 2);
 
-        let mut len_calls = 0;
-        assert_eq!(yt.cached_length_with("v1", t0, |_| { len_calls += 1; None }), None);
+        let mut det_calls = 0;
+        assert_eq!(yt.cached_details_with("v1", t0, |_| { det_calls += 1; None }), None);
         // Within 60 s: cached failure, not retried yet.
-        assert_eq!(yt.cached_length_with("v1", t0 + Duration::from_secs(30), |_| { len_calls += 1; Some(99.0) }), None);
-        assert_eq!(len_calls, 1);
+        let vod = PlayerDetails { duration: Some(99.0), is_live: false };
+        assert_eq!(
+            yt.cached_details_with("v1", t0 + Duration::from_secs(30), |_| { det_calls += 1; Some(vod) }),
+            None
+        );
+        assert_eq!(det_calls, 1);
         // After 60 s: retried and cached on success.
         assert_eq!(
-            yt.cached_length_with("v1", t0 + Duration::from_secs(60), |_| { len_calls += 1; Some(99.0) }),
-            Some(99.0)
+            yt.cached_details_with("v1", t0 + Duration::from_secs(60), |_| { det_calls += 1; Some(vod) }),
+            Some(vod)
         );
         assert_eq!(
-            yt.cached_length_with("v1", t0 + Duration::from_secs(600), |_| { len_calls += 1; Some(1.0) }),
-            Some(99.0)
+            yt.cached_details_with("v1", t0 + Duration::from_secs(600), |_| {
+                det_calls += 1;
+                Some(PlayerDetails { duration: Some(1.0), is_live: false })
+            }),
+            Some(vod)
         );
-        assert_eq!(len_calls, 2);
+        assert_eq!(det_calls, 2);
     }
 
     #[test]
-    fn snapshot_matches_expected_json_contract() {
+    fn parses_player_details_and_builds_vod_and_live_snapshots() {
+        let vod_det = parse_player_details(&json!({"videoDetails": {"lengthSeconds": "213", "isLive": false}})).unwrap();
+        assert_eq!(vod_det, PlayerDetails { duration: Some(213.0), is_live: false });
+
+        let live_det = parse_player_details(&json!({"videoDetails": {"lengthSeconds": "0", "isLive": true}})).unwrap();
+        assert_eq!(live_det, PlayerDetails { duration: None, is_live: true });
+
         let pb = build_playback(
             "dQw4w9WgXcQ".into(),
             Some(PlayState::Playing),
@@ -413,6 +460,7 @@ mod tests {
             Some("Rick Astley".into()),
             Some(42),
             Some(212.6),
+            Some(false),
         );
         assert_eq!(
             Value::Object(pb.to_snapshot(Some(APP_ID), Some("YouTube"))),
@@ -426,6 +474,30 @@ mod tests {
                 "content_id": "dQw4w9WgXcQ",
                 "position": 42,
                 "duration": 213,
+                "live": false,
+            })
+        );
+
+        let live_pb = build_playback(
+            "jfKfPfyJRdk".into(),
+            Some(PlayState::Playing),
+            Some("lofi hip hop radio".into()),
+            Some("Lofi Girl".into()),
+            Some(999),
+            Some(0.0),
+            Some(true),
+        );
+        assert_eq!(
+            Value::Object(live_pb.to_snapshot(Some(APP_ID), Some("YouTube"))),
+            json!({
+                "app_id": "youtube.leanback.v4",
+                "app": "YouTube",
+                "state": "playing",
+                "title": "lofi hip hop radio",
+                "channel": "Lofi Girl",
+                "picture": "https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg",
+                "content_id": "jfKfPfyJRdk",
+                "live": true,
             })
         );
     }

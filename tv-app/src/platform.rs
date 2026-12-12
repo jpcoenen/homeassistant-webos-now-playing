@@ -169,6 +169,72 @@ pub(crate) fn exe_path(pid: u32) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ExeStat {
+    pub dev: u64,
+    pub ino: u64,
+    pub size: u64,
+    pub executable: bool,
+}
+
+#[cfg(unix)]
+pub(crate) fn stat_exe(path: &std::path::Path) -> Option<ExeStat> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(path).ok()?;
+    Some(ExeStat {
+        dev: m.dev(),
+        ino: m.ino(),
+        size: m.len(),
+        executable: m.is_file() && (m.mode() & 0o111) != 0,
+    })
+}
+
+#[cfg(not(unix))]
+pub(crate) fn stat_exe(_path: &std::path::Path) -> Option<ExeStat> {
+    None
+}
+
+#[cfg(unix)]
+pub(crate) fn self_exe() -> Option<(std::path::PathBuf, ExeStat)> {
+    let raw = fs::read_link("/proc/self/exe").ok()?;
+    let path = match raw.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(stripped) => std::path::PathBuf::from(stripped),
+        None => raw,
+    };
+    let stat = stat_exe(&path)?;
+    Some((path, stat))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn self_exe() -> Option<(std::path::PathBuf, ExeStat)> {
+    None
+}
+
+#[cfg(unix)]
+pub(crate) fn self_exe_deleted() -> bool {
+    fs::read_link("/proc/self/exe")
+        .ok()
+        .is_some_and(|p| p.to_string_lossy().ends_with(" (deleted)"))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn self_exe_deleted() -> bool {
+    false
+}
+
+/// Replace the current process image in-place with `path` and the original arguments.
+/// Only returns on error.
+#[cfg(unix)]
+pub(crate) fn exec_replace(path: &std::path::Path, args: &[std::ffi::OsString]) -> std::io::Error {
+    use std::os::unix::process::CommandExt;
+    Command::new(path).args(args).exec()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn exec_replace(_path: &std::path::Path, _args: &[std::ffi::OsString]) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Unsupported, "exec_replace is Unix-only")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

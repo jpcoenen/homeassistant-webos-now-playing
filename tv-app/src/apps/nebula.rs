@@ -228,6 +228,7 @@ fn build_playback(episode_id: String, state: PlayState, meta: Option<&VideoMeta>
         content_id: Some(episode_id),
         position,
         duration,
+        live: Some(false),
         ..Playback::default()
     };
     if let Some(m) = meta {
@@ -363,6 +364,7 @@ mod tests {
                 "content_id": "video_episode:d430230c-2635-4d4d-926c-74fe389633d8",
                 "position": 12,
                 "duration": 5023,
+                "live": false,
             })
         );
     }
