@@ -1,4 +1,5 @@
-"""Hand the webhook address to the TV Now Playing app on the TV (used by setup and the button)."""
+"""Talk to the TV for setup: check the installed apps, offer the Homebrew repository, and hand
+the webhook address to the TV Now Playing app (also used by the Connect button)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.network import NoURLAvailableError
 
-from .const import HBCHANNEL_APP_ID, TV_APP_ID
+from .const import HBCHANNEL_APP_ID, HOMEBREW_REPO_URL, TV_APP_ID
 
 
 async def async_tv_app_problem(hass: HomeAssistant, tv_entity_id: str) -> str | None:
@@ -59,3 +60,22 @@ async def async_launch_tv_app(hass: HomeAssistant, tv_entity_id: str, webhook_id
     except HomeAssistantError as err:
         # Typically: the app isn't installed, or the TV went off.
         raise ConnectError("launch_failed", str(err)) from err
+
+
+async def async_open_add_repository(hass: HomeAssistant, tv_entity_id: str) -> None:
+    """Open Homebrew Channel on the TV with its "Add repository" box filled in with this
+    project's repository, so installing the app needs one button press instead of typing a URL.
+    Raises HomeAssistantError when the TV refuses."""
+    await hass.services.async_call(
+        "webostv",
+        "command",
+        {
+            "entity_id": tv_entity_id,
+            "command": "system.launcher/launch",
+            "payload": {
+                "id": HBCHANNEL_APP_ID,
+                "params": {"launchMode": "addRepository", "url": HOMEBREW_REPO_URL},
+            },
+        },
+        blocking=True,
+    )

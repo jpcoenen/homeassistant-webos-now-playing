@@ -1,7 +1,9 @@
 """Config flow for TV Now Playing.
 
 1. user:    pick the LG webOS TV.
-   install: only shown when the TV app (or Homebrew Channel) is missing; "check again".
+   install: only shown when the TV app is missing. Opens Homebrew Channel on the TV with this
+            project's repository filled in, then "check again" (optionally reopening the box).
+   homebrew: only shown when Homebrew Channel itself is missing; "check again".
 2. connect: HA opens the TV app with a freshly generated webhook address and shows a spinner
             until the TV's first report arrives on that webhook (the user pressed OK on the TV).
 3. failed:  the reason (app missing, cancelled/no answer, ...) with a retry.
@@ -20,13 +22,20 @@ from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from .connect import ConnectError, async_launch_tv_app, async_tv_app_problem
+from .connect import (
+    ConnectError,
+    async_launch_tv_app,
+    async_open_add_repository,
+    async_tv_app_problem,
+)
 from .const import CONF_TV_ENTITY, CONF_WEBHOOK_ID, DOMAIN, HOMEBREW_REPO_URL
 
 CONNECT_TIMEOUT = 120  # seconds to press OK on the TV
+CONF_REOPEN = "reopen"
 
 
 class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -40,6 +49,7 @@ class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
         self._webhook_id = f"tv-now-playing-{secrets.token_hex(16)}"
         self._connect_task: asyncio.Task[str | None] | None = None
         self._error: str | None = None
+        self._repo_offered = False  # Homebrew Channel's Add repository box was opened once
 
     # ------------------------------------------------------------------ 1. pick the TV
 
@@ -75,16 +85,42 @@ class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_install(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Check the TV's apps; if TV Now Playing is missing, explain and offer to check again."""
+        """Check the TV's apps. If TV Now Playing is missing, open Homebrew Channel's Add
+        repository box on the TV (first time, or again on request) and offer to check again."""
         problem = await async_tv_app_problem(self.hass, self._tv_entity_id)
         if problem is None:
             return await self.async_step_connect()
+        if problem == "homebrew_missing":
+            return self.async_show_form(
+                step_id="homebrew",
+                data_schema=vol.Schema({}),
+                errors={"base": problem} if user_input is not None else {},
+                description_placeholders={"tv": self._title},
+            )
+
+        errors: dict[str, str] = {}
+        reopen = bool(user_input and user_input.get(CONF_REOPEN))
+        if not self._repo_offered or reopen:
+            # Each launch opens another box on the TV, so only once unless asked again.
+            self._repo_offered = True
+            try:
+                await async_open_add_repository(self.hass, self._tv_entity_id)
+            except HomeAssistantError:
+                errors["base"] = "repo_open_failed"
+        elif user_input is not None:
+            errors["base"] = "app_missing"  # checked again, still not installed
         return self.async_show_form(
             step_id="install",
-            data_schema=vol.Schema({}),
-            errors={"base": problem},
+            data_schema=vol.Schema({vol.Optional(CONF_REOPEN, default=False): bool}),
+            errors=errors,
             description_placeholders={"tv": self._title, "repo_url": HOMEBREW_REPO_URL},
         )
+
+    async def async_step_homebrew(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Homebrew Channel itself is missing (form shown by install): check again."""
+        return await self.async_step_install(user_input or {})
 
     # ------------------------------------------------------------------ 2. connect the TV app
 

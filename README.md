@@ -26,6 +26,10 @@ Everything is read locally on the TV and read-only. No account tokens are read, 
 
 ## 1. Install the TV app
 
+The easiest way: skip this step. When you set up the integration (step 3) and the app is missing, Home Assistant opens Homebrew Channel on the TV with this repository already filled in. You only press **Add repository** and then install **TV Now Playing**.
+
+By hand:
+
 1. On the TV, open **Homebrew Channel** and go to **Settings**.
 2. Add this repository:
 
@@ -53,7 +57,7 @@ With the TV on and the remote at hand:
 
 1. Go to **Settings > Devices & services > Add integration** and pick **TV Now Playing**.
 2. Choose your LG webOS TV.
-3. Home Assistant checks that the TV app is installed. If it isn't, it tells you how to install it.
+3. Home Assistant checks that the TV app is installed. If it isn't, Homebrew Channel opens on the TV with an **Add repository** box already filled in. Select **Add repository**, install **TV Now Playing** from the app list, then press **Submit** in Home Assistant.
 4. TV Now Playing opens on the TV and asks whether to connect to your Home Assistant. Press **Left**, then **OK**.
 5. Setup finishes by itself as soon as the TV reports in.
 
@@ -70,7 +74,7 @@ cargo build --release
 BIN=target/armv7-unknown-linux-musleabihf/release/nowplaying bash build-ipk.sh   # Linux or WSL
 ```
 
-To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.toml` and `custom_components/tv_now_playing/manifest.json`, then push a tag such as `v0.2.0`. The release workflow does the rest:
+To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.toml` and `custom_components/tv_now_playing/manifest.json`, then push a tag such as `v0.2.1`. The release workflow does the rest:
 
 - builds the IPK and attaches it to a GitHub release;
 - updates `homebrew/apps.json`, so Homebrew Channel offers the new version;
