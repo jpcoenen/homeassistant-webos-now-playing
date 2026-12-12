@@ -16,7 +16,12 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs, which actions/checkout can't fetch
+      # (it always creates a SHA-1 repository). A plain clone detects the format.
+      - name: Check out
+        run: |
+          git clone --no-checkout "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
+          git checkout --detach "$GITHUB_SHA"
 
       - name: Check versions
         id: ver
