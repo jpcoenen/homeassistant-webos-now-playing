@@ -1,13 +1,17 @@
 # webOS Now Playing
 
-Shows in Home Assistant exactly what is playing on a rooted LG webOS TV: not just the app, but the title, episode, channel, picture, position and length.
+See in Home Assistant exactly what's playing on your LG webOS TV: not just the app, but the title, episode, channel, picture, position and length.
 
 It has two parts:
 
-- **webOS Now Playing**, a Homebrew Channel app on the TV. It runs a small background reporter that reads what is playing and posts it to Home Assistant.
-- **The `tv_now_playing` integration** for Home Assistant. It adds a **Now playing** media player and a **Connect TV app** button to your existing LG webOS TV device.
+- **Home Assistant integration** (`webos_now_playing`): adds a media player to your TV's device that shows what's playing.
+- **Companion TV app** (webOS Now Playing): a Homebrew Channel app with a small background reporter. It reads what's playing on the TV and sends it to Home Assistant.
+
+Setup is simple: install the integration from the Marketplace and follow the steps. They also help you install the TV app.
 
 ## Supported apps
+
+Support is added app by app. These apps are supported now (compatibility may vary by TV model and app version):
 
 | App | Details |
 | --- | --- |
@@ -58,7 +62,7 @@ You can also download the `.ipk` from the [latest release](https://github.com/jp
 ### Install the integration by hand
 
 1. Download the source of the [latest release](https://github.com/jpcoenen/homeassistant-webos-now-playing/releases/latest).
-2. Copy its `custom_components/tv_now_playing` folder into your Home Assistant `config/custom_components` folder.
+2. Copy its `custom_components/webos_now_playing` folder into your Home Assistant `config/custom_components` folder.
 3. Restart Home Assistant.
 
 ### Connect
@@ -80,7 +84,7 @@ cargo build --release
 BIN=target/armv7-unknown-linux-musleabihf/release/nowplaying bash build-ipk.sh   # Linux or WSL
 ```
 
-To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.toml` and `custom_components/tv_now_playing/manifest.json`, then push a tag such as `v0.2.2`. The release workflow does the rest:
+To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.toml` and `custom_components/webos_now_playing/manifest.json`, then push a tag such as `v0.3.0`. The release workflow does the rest:
 
 - builds the IPK and attaches it to a GitHub release;
 - updates `homebrew/apps.json`, so Homebrew Channel offers the new version;
@@ -90,7 +94,7 @@ To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.tom
 
 | Path | What |
 | --- | --- |
-| `custom_components/tv_now_playing/` | Home Assistant integration (installed by the Marketplace) |
+| `custom_components/webos_now_playing/` | Home Assistant integration (installed by the Marketplace) |
 | `tv-app/src/` | Reporter that runs on the TV (with per-app detectors under `apps/`) |
 | `tv-app/app/` | Homebrew Channel web app: connect screen, status, start at boot |
 | `homebrew/apps.json` | Homebrew Channel repository index, written by the release workflow |

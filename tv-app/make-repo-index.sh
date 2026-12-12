@@ -6,7 +6,7 @@ IPK=${1:?ipk path}
 VER=${2:?version}
 GH=https://github.com/jpcoenen/homeassistant-webos-now-playing
 RAW=https://raw.githubusercontent.com/jpcoenen/homeassistant-webos-now-playing/main
-ID=dev.homebrew.tvnowplaying
+ID=dev.homebrew.webosnowplaying
 SHA=$(sha256sum "$IPK" | cut -d' ' -f1)
 SIZE=$(stat -c %s "$IPK")
 

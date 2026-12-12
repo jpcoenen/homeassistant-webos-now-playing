@@ -37,7 +37,7 @@ from .const import CONF_TV_ENTITY, CONF_WEBHOOK_ID, DOMAIN, HOMEBREW_REPO_URL
 CONNECT_TIMEOUT = 120  # seconds to select Connect on the TV
 
 
-class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
+class WebOSNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a TV and connect its app in one go."""
 
     VERSION = 1
@@ -45,7 +45,7 @@ class TVNowPlayingConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._tv_entity_id: str | None = None
         self._title: str = ""
-        self._webhook_id = f"tv-now-playing-{secrets.token_hex(16)}"
+        self._webhook_id = f"webos-now-playing-{secrets.token_hex(16)}"
         self._connect_task: asyncio.Task[str | None] | None = None
         self._error: str | None = None
         self._repo_offered = False  # Homebrew Channel's Add repository box was opened once

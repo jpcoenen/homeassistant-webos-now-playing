@@ -1,4 +1,4 @@
-/* webOS Now Playing: Homebrew Channel app around the tv-now-playing reporter.
+/* webOS Now Playing: Homebrew Channel app around the webos-now-playing reporter.
  *
  * - Launched by Home Assistant with params.webhook_url (webostv.command -> system.launcher/launch):
  *   shows the address and saves it only after the user confirms on the remote.
@@ -8,10 +8,12 @@
 (function () {
   'use strict';
 
-  var CONF_DIR = '/home/root/tv-now-playing';     /* outside the app folder: survives app updates */
+  var CONF_DIR = '/home/root/webos-now-playing';     /* outside the app folder: survives app updates */
   var CONF = CONF_DIR + '/config.json';
-  var HOOK = '/var/lib/webosbrew/init.d/60-tv-now-playing';
-  var LOG = '/tmp/tv-now-playing.log';
+  var HOOK = '/var/lib/webosbrew/init.d/60-webos-now-playing';
+  var LOG = '/tmp/webos-now-playing.log';
+  var OLD_HOOK = '/var/lib/webosbrew/init.d/60-tv-now-playing';
+  var OLD_CONF_DIR = '/home/root/tv-now-playing';
   /* Strict on purpose: the address ends up in a root shell command. */
   var URL_RE = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?\/api\/webhook\/[A-Za-z0-9_-]{1,128}$/;
   var appDir = decodeURIComponent(location.pathname.replace(/\/[^\/]*$/, ''));
@@ -112,6 +114,9 @@
       'mv ' + CONF + '.new ' + CONF,
       'chmod 755 ' + q(appDir + '/nowplaying') + ' ' + q(appDir + '/autostart.sh'),
       'ln -sf ' + q(appDir + '/autostart.sh') + ' ' + HOOK,
+      /* leftovers of the app under its old ID (dev.homebrew.tvnowplaying, before v0.3.0) */
+      'rm -f ' + OLD_HOOK,
+      'rm -rf ' + OLD_CONF_DIR,
       'killall nowplaying 2>/dev/null || true',
       'sleep 1',
       q(appDir + '/autostart.sh'),

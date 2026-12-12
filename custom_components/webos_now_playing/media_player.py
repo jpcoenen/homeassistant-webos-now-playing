@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from . import TVNowPlayingConfigEntry
+from . import WebOSNowPlayingConfigEntry
 from .const import signal_update
 
 # The TV re-sends at least every 30 s while something plays; after this, treat it as stopped.
@@ -36,7 +36,7 @@ MEDIA_TYPES = {"episode": MediaType.EPISODE, "movie": MediaType.MOVIE, "track": 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: TVNowPlayingConfigEntry,
+    entry: WebOSNowPlayingConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     async_add_entities([NowPlayingEntity(entry)])
@@ -52,7 +52,7 @@ class NowPlayingEntity(MediaPlayerEntity):
     _attr_supported_features = MediaPlayerEntityFeature(0)  # read-only (must be the flag type)
     _attr_media_image_remotely_accessible = True  # artwork URLs are public (YouTube thumbnails)
 
-    def __init__(self, entry: TVNowPlayingConfigEntry) -> None:
+    def __init__(self, entry: WebOSNowPlayingConfigEntry) -> None:
         self._entry = entry
         self._tv_entity_id = entry.runtime_data.tv_entity_id
         self._attr_unique_id = f"{entry.entry_id}_now_playing"

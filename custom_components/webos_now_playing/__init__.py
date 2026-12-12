@@ -29,7 +29,7 @@ PLATFORMS: list[Platform] = [Platform.MEDIA_PLAYER, Platform.BUTTON]
 
 
 @dataclass
-class TVNowPlayingData:
+class WebOSNowPlayingData:
     """Runtime data for one TV."""
 
     tv_entity_id: str
@@ -37,10 +37,10 @@ class TVNowPlayingData:
     device_info: DeviceInfo
 
 
-type TVNowPlayingConfigEntry = ConfigEntry[TVNowPlayingData]
+type WebOSNowPlayingConfigEntry = ConfigEntry[WebOSNowPlayingData]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: TVNowPlayingConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: WebOSNowPlayingConfigEntry) -> bool:
     """Set up webOS Now Playing from a config entry."""
     tv_entity_id: str = entry.data[CONF_TV_ENTITY]
     webhook_id: str = entry.data[CONF_WEBHOOK_ID]
@@ -56,7 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TVNowPlayingConfigEntry)
     else:
         device_info = DeviceInfo(identifiers=set(device.identifiers))
 
-    entry.runtime_data = TVNowPlayingData(tv_entity_id, webhook_id, device_info)
+    entry.runtime_data = WebOSNowPlayingData(tv_entity_id, webhook_id, device_info)
 
     async def handle_webhook(
         hass: HomeAssistant, webhook_id: str, request: web.Request
@@ -85,6 +85,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TVNowPlayingConfigEntry)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: TVNowPlayingConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: WebOSNowPlayingConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

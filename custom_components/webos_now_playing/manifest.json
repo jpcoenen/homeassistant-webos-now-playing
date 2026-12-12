@@ -1,5 +1,5 @@
 {
-  "domain": "tv_now_playing",
+  "domain": "webos_now_playing",
   "name": "webOS Now Playing",
   "after_dependencies": ["webostv"],
   "codeowners": ["@jpcoenen"],
@@ -10,5 +10,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/jpcoenen/homeassistant-webos-now-playing/issues",
   "requirements": [],
-  "version": "0.2.3"
+  "version": "0.3.0"
 }

@@ -1,12 +1,12 @@
 """Constants for webOS Now Playing."""
 
-DOMAIN = "tv_now_playing"
+DOMAIN = "webos_now_playing"
 
 CONF_TV_ENTITY = "tv_entity_id"
 CONF_WEBHOOK_ID = "webhook_id"
 
 # The Homebrew Channel app on the TV that runs the reporter.
-TV_APP_ID = "dev.homebrew.tvnowplaying"
+TV_APP_ID = "dev.homebrew.webosnowplaying"
 # Homebrew Channel itself (present on rooted TVs).
 HBCHANNEL_APP_ID = "org.webosbrew.hbchannel"
 

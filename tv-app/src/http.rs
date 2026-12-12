@@ -53,7 +53,7 @@ pub(crate) fn https(method: &str, url: &str, body: Option<&[u8]>) -> Result<(u16
     let conn = ClientConnection::new(tls_config(), name).map_err(|e| e.to_string())?;
     let mut s = StreamOwned::new(conn, tcp);
     let mut req = format!(
-        "{} {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: tv-now-playing\r\nAccept: */*\r\n",
+        "{} {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: webos-now-playing\r\nAccept: */*\r\n",
         method, path, hostport
     );
     if let Some(b) = body {

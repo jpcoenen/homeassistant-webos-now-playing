@@ -1,4 +1,4 @@
-//! tv-now-playing: report what is playing on this (rooted) LG webOS TV to Home Assistant.
+//! webos-now-playing: report what is playing on this (rooted) LG webOS TV to Home Assistant.
 //!
 //! Runs on the TV as one static binary. Everything is read locally and read-only:
 //!   - foreground app ............ luna applicationManager (via `luna-send`)
@@ -32,7 +32,7 @@ struct Config {
 }
 
 /// `--config PATH`, else config.json next to the binary. The app keeps it outside its own
-/// folder (/home/root/tv-now-playing) so app updates don't wipe the connection.
+/// folder (/home/root/webos-now-playing) so app updates don't wipe the connection.
 fn load_config(arg: Option<PathBuf>) -> Config {
     let path = arg.unwrap_or_else(|| {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
@@ -158,7 +158,7 @@ fn main() {
         return;
     }
 
-    log(&format!("tv-now-playing started (interval {}s)", tv.cfg.interval));
+    log(&format!("webos-now-playing started (interval {}s)", tv.cfg.interval));
     let mut out = Webhook::new(&tv.cfg);
     loop {
         let t0 = Instant::now();

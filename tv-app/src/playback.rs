@@ -45,7 +45,7 @@ impl Playback {
         Self::new(PlayState::Idle)
     }
 
-    /// Build the flat JSON payload expected by Home Assistant (`tv_now_playing`) and `app.js`.
+    /// Build the flat JSON payload expected by Home Assistant (`webos_now_playing`) and `app.js`.
     pub(crate) fn to_snapshot(&self, app_id: Option<&str>, app_name: Option<&str>) -> Map<String, Value> {
         let mut snap = Map::new();
         let app_id = app_id.filter(|s| !s.is_empty());

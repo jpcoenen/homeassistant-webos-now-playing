@@ -2,7 +2,7 @@
 # Build the Homebrew Channel IPK. Run in WSL/Linux from the project folder after
 # `cargo build --release` has been copied to dist/nowplaying.
 set -euo pipefail
-ID=dev.homebrew.tvnowplaying
+ID=dev.homebrew.webosnowplaying
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' app/appinfo.json)
 BIN=${BIN:-dist/nowplaying}
 OUT=dist/${ID}_${VER}_arm.ipk
@@ -37,7 +37,7 @@ Section: misc
 Priority: optional
 Architecture: arm
 Installed-Size: $(du -sk "$W/data" | cut -f1)
-Maintainer: tv-now-playing
+Maintainer: webos-now-playing
 Description: Reports what's playing on this TV to Home Assistant
 webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x

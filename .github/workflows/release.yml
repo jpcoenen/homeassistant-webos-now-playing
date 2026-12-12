@@ -28,7 +28,7 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME#v}"
           app=$(jq -r .version tv-app/app/appinfo.json)
-          ha=$(jq -r .version custom_components/tv_now_playing/manifest.json)
+          ha=$(jq -r .version custom_components/webos_now_playing/manifest.json)
           crate=$(sed -n 's/^version = "\(.*\)"/\1/p' tv-app/Cargo.toml | head -1)
           echo "tag=$VER app=$app integration=$ha cargo=$crate"
           [ "$app" = "$VER" ] && [ "$ha" = "$VER" ] && [ "$crate" = "$VER" ] \
