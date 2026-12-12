@@ -26,18 +26,20 @@ Everything is read locally on the TV and read-only. No account tokens are read, 
 
 ## Easy setup
 
-1. In HACS, add this custom repository with type **Integration**:
+1. In Home Assistant, go to **Settings > Marketplace**, select **Add from link** and add:
 
    ```
    https://github.com/jpcoenen/homeassistant-webos-now-playing
    ```
 
-2. Download **webOS Now Playing** and restart Home Assistant.
-3. With the TV on, go to **Settings > Devices & services**, add **webOS Now Playing** and follow the steps.
+2. Open **webOS Now Playing** and select **Install**.
+3. With the TV on, follow the setup that opens. It also helps you install the TV app.
+
+Prefer to install the TV app yourself? See [Install the TV app by hand](#install-the-tv-app-by-hand).
 
 ## Manual setup
 
-Use these steps if you'd rather not use HACS, or want to install the TV app yourself first.
+Use these steps on Home Assistant older than 2026.11 (no Marketplace), or to install the TV app yourself first.
 
 ### Install the TV app by hand
 
@@ -82,13 +84,13 @@ To release, set the same version in `tv-app/app/appinfo.json`, `tv-app/Cargo.tom
 
 - builds the IPK and attaches it to a GitHub release;
 - updates `homebrew/apps.json`, so Homebrew Channel offers the new version;
-- HACS picks up the integration from the same release.
+- the Marketplace picks up the integration from the same release.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `custom_components/tv_now_playing/` | Home Assistant integration (installed by HACS) |
+| `custom_components/tv_now_playing/` | Home Assistant integration (installed by the Marketplace) |
 | `tv-app/src/` | Reporter that runs on the TV (with per-app detectors under `apps/`) |
 | `tv-app/app/` | Homebrew Channel web app: connect screen, status, start at boot |
 | `homebrew/apps.json` | Homebrew Channel repository index, written by the release workflow |
