@@ -62,9 +62,36 @@ pub(crate) fn parse_decoder_time(s: &str) -> Option<f64> {
 
 /// Media time of the newest decoded video frame, from LG's video decoder driver. The timestamps are
 /// the stream's own (MSE) media times, so this is the real position, also after seeks. Read-only.
+///
+/// Tries `last_created` first, then falls back to active decoder directories (newest sequence id
+/// first) because `last_created` can dangle after a short-lived preview/ad decoder closes.
 pub(crate) fn decoder_time() -> Option<f64> {
-    let s = fs::read_to_string("/proc/lxvdec/last_created/status").ok()?;
-    parse_decoder_time(&s)
+    decoder_time_in(std::path::Path::new("/proc/lxvdec"))
+}
+
+fn decoder_time_in(root: &std::path::Path) -> Option<f64> {
+    if let Ok(s) = fs::read_to_string(root.join("last_created/status")) {
+        if let Some(secs) = parse_decoder_time(&s) {
+            return Some(secs);
+        }
+    }
+    let mut dirs: Vec<String> = fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            (name != "last_created").then_some(name)
+        })
+        .collect();
+    dirs.sort_by(|a, b| b.cmp(a));
+    for name in dirs {
+        if let Ok(s) = fs::read_to_string(root.join(&name).join("status")) {
+            if let Some(secs) = parse_decoder_time(&s) {
+                return Some(secs);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -136,8 +163,10 @@ pub(crate) fn cmdline(pid: u32) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn alive(pid: u32) -> bool {
-    fs::metadata(format!("/proc/{}", pid)).is_ok()
+pub(crate) fn exe_path(pid: u32) -> Option<String> {
+    fs::read_link(format!("/proc/{}/exe", pid))
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -171,6 +200,25 @@ other=123
         assert_eq!(parse_decoder_time("current_decoded.timestamp=0\n"), None);
         assert_eq!(parse_decoder_time("current_decoded.timestamp=1000000000000000\n"), None);
         assert_eq!(parse_decoder_time("no timestamp here"), None);
+    }
+
+    #[test]
+    fn decoder_time_falls_back_when_last_created_is_missing() {
+        let root = std::env::temp_dir().join(format!("lxvdec_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("00000000_old")).unwrap();
+        fs::create_dir_all(root.join("00000116_active")).unwrap();
+        fs::write(root.join("00000000_old/status"), "current_decoded.timestamp=0\n").unwrap();
+        fs::write(root.join("00000116_active/status"), "current_decoded.timestamp=555133000000\n").unwrap();
+
+        assert_eq!(decoder_time_in(&root), Some(555.133));
+
+        // When last_created has a valid timestamp, it wins over older directories.
+        fs::create_dir_all(root.join("last_created")).unwrap();
+        fs::write(root.join("last_created/status"), "current_decoded.timestamp=12500000000\n").unwrap();
+        assert_eq!(decoder_time_in(&root), Some(12.5));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! Reads the newest `/:/timeline?...` report from the Plex web app renderer's native `[heap]`
 //! and looks up item metadata once per `ratingKey` in its V8 JavaScript heap pages.
 
-use crate::apps::{pct_decode, Detector, Poll};
+use crate::apps::{json_text, pct_decode, Detector, Poll};
 use crate::platform::{self, Region};
 use crate::playback::{PlayState, Playback};
 use memchr::memmem;
@@ -24,13 +24,139 @@ struct Report {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct ItemMeta {
-    media_type: Option<String>,
-    title: Option<String>,
-    series: Option<String>,
-    season: Option<i64>,
-    episode: Option<i64>,
-    year: Option<i64>,
+pub(super) struct ItemMeta {
+    pub media_type: Option<String>,
+    pub title: Option<String>,
+    pub series: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    pub year: Option<i64>,
+}
+
+impl ItemMeta {
+    pub(super) fn apply_to(&self, pb: &mut Playback) {
+        pb.title = self.title.clone();
+        pb.media_type = self.media_type.clone();
+        pb.year = self.year;
+        if self.media_type.as_deref() == Some("episode") {
+            pb.series = self.series.clone();
+            pb.season = self.season;
+            pb.episode = self.episode;
+        }
+    }
+}
+
+/// Extracts Plex JSON `Metadata` fields for a `ratingKey` from raw process memory pages.
+/// Shared by the official Plex web app and PlxNative.
+pub(super) struct MetaExtractor {
+    fields: Vec<(&'static str, BRegex)>,
+}
+
+impl MetaExtractor {
+    pub(super) fn new() -> Self {
+        let fields = ["type", "title", "grandparentTitle", "parentIndex", "index", "year"]
+            .into_iter()
+            .map(|k| (k, BRegex::new(&format!(r#"(?-u)"{}":(?:"((?:[^"\\\x00]|\\.){{1,200}})"|(\d+))"#, k)).unwrap()))
+            .collect();
+        Self { fields }
+    }
+
+    pub(super) fn extract(&self, seg: &[u8]) -> Option<ItemMeta> {
+        let mut info = ItemMeta::default();
+        for (k, re) in &self.fields {
+            let Some(c) = re.captures(seg) else { continue };
+            match (*k, c.get(1), c.get(2)) {
+                ("type", Some(s), _) => info.media_type = Some(json_text(s.as_bytes())),
+                ("title", Some(s), _) => info.title = Some(json_text(s.as_bytes())),
+                ("grandparentTitle", Some(s), _) => info.series = Some(json_text(s.as_bytes())),
+                ("parentIndex", s, n) => info.season = parse_int_field(s.map(|m| m.as_bytes()), n.map(|m| m.as_bytes())),
+                ("index", s, n) => info.episode = parse_int_field(s.map(|m| m.as_bytes()), n.map(|m| m.as_bytes())),
+                ("year", s, n) => info.year = parse_int_field(s.map(|m| m.as_bytes()), n.map(|m| m.as_bytes())),
+                _ => {}
+            }
+        }
+        let ok_type = matches!(info.media_type.as_deref(), Some("episode" | "movie" | "clip" | "track"));
+        (ok_type && info.title.is_some()).then_some(info)
+    }
+
+    pub(super) fn extract_from_page(&self, data: &[u8], key: &str) -> Option<ItemMeta> {
+        let needle = format!("\"ratingKey\":\"{}\"", key);
+        let finder = memmem::Finder::new(needle.as_bytes());
+        let any_key = memmem::Finder::new(b"\"ratingKey\":");
+        for i in finder.find_iter(data) {
+            let after = i + needle.len();
+            let nxt = any_key.find(&data[after..]).map(|j| after + j).unwrap_or(data.len());
+            let fwd_cap = &data[i..nxt.min(i + 3000)];
+            // Stop at the enclosing JSON object's closing `}` so reversed-order objects
+            // (`{"type":"movie","title":"A","ratingKey":"1"},{"type":"movie","title":"B","ratingKey":"2"}`)
+            // cannot cross into the next object's fields.
+            let fwd = &fwd_cap[..object_end(fwd_cap)];
+            if let Some(m) = self.extract(fwd) {
+                return Some(m);
+            }
+            // Only scan backward when the item's own `"type":` wasn't already found forward
+            // (prevents a non-playable item like a season from matching a preceding movie).
+            if memmem::find(fwd, b"\"type\":").is_some() {
+                continue;
+            }
+            let prv = memmem::rfind(&data[..i], b"\"ratingKey\":").map(|j| j + 1).unwrap_or(0);
+            let back_cap = &data[prv.max(i.saturating_sub(3000))..i];
+            let back = &back_cap[object_start(back_cap)..];
+            if let Some(m) = self.extract(back) {
+                return Some(m);
+            }
+        }
+        None
+    }
+}
+
+/// Byte offset of the first unmatched `}` in `seg` (respecting nested `{}` and quoted strings).
+fn object_end(seg: &[u8]) -> usize {
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    for (idx, &b) in seg.iter().enumerate() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                if depth == 0 {
+                    return idx;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    seg.len()
+}
+
+/// Byte offset of the enclosing `{` when scanning backward before `"ratingKey":`.
+fn object_start(seg: &[u8]) -> usize {
+    let mut depth = 0usize;
+    for (idx, &b) in seg.iter().enumerate().rev() {
+        match b {
+            b'}' => depth += 1,
+            b'{' => {
+                if depth == 0 {
+                    return idx;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    0
 }
 
 pub(crate) struct Plex {
@@ -39,27 +165,26 @@ pub(crate) struct Plex {
     seen: Option<Instant>,
     meta: HashMap<String, ItemMeta>,
     tl: BRegex,
-    fields: Vec<(&'static str, BRegex)>,
+    extractor: MetaExtractor,
 }
 
 impl Plex {
     pub(crate) fn new() -> Self {
-        let fields = ["type", "title", "grandparentTitle", "parentIndex", "index", "year"]
-            .into_iter()
-            .map(|k| (k, BRegex::new(&format!(r#"(?-u)"{}":(?:"((?:[^"\\\x00]|\\.){{1,200}})"|(\d+))"#, k)).unwrap()))
-            .collect();
         Self {
             pid: None,
             last: None,
             seen: None,
             meta: HashMap::new(),
             tl: BRegex::new(r#"(?-u)/:/timeline\?[^\x00\s"]{0,700}"#).unwrap(),
-            fields,
+            extractor: MetaExtractor::new(),
         }
     }
 
     fn find_pid(&mut self) -> Option<u32> {
-        if let Some(p) = self.pid.filter(|p| platform::alive(*p)) {
+        if let Some(p) = self.pid.filter(|p| {
+            let c = platform::cmdline(*p);
+            c.contains("WebAppMgr") && c.contains("--type=renderer")
+        }) {
             return Some(p);
         }
         let mut best: Option<(u32, usize)> = None;
@@ -81,41 +206,6 @@ impl Plex {
         self.pid
     }
 
-    fn extract(&self, seg: &[u8]) -> Option<ItemMeta> {
-        let mut info = ItemMeta::default();
-        for (k, re) in &self.fields {
-            let Some(c) = re.captures(seg) else { continue };
-            match (*k, c.get(1), c.get(2)) {
-                ("type", Some(s), _) => info.media_type = Some(json_text(s.as_bytes())),
-                ("title", Some(s), _) => info.title = Some(json_text(s.as_bytes())),
-                ("grandparentTitle", Some(s), _) => info.series = Some(json_text(s.as_bytes())),
-                ("parentIndex", s, n) => info.season = parse_int_field(s.map(|m| m.as_bytes()), n.map(|m| m.as_bytes())),
-                ("index", s, n) => info.episode = parse_int_field(s.map(|m| m.as_bytes()), n.map(|m| m.as_bytes())),
-                ("year", s, n) => info.year = parse_int_field(s.map(|m| m.as_bytes()), n.map(|m| m.as_bytes())),
-                _ => {}
-            }
-        }
-        let ok_type = matches!(info.media_type.as_deref(), Some("episode" | "movie" | "clip" | "track"));
-        (ok_type && info.title.is_some()).then_some(info)
-    }
-
-    fn extract_from_page(&self, data: &[u8], key: &str) -> Option<ItemMeta> {
-        let needle = format!("\"ratingKey\":\"{}\"", key);
-        let finder = memmem::Finder::new(needle.as_bytes());
-        let any_key = memmem::Finder::new(b"\"ratingKey\":");
-        for i in finder.find_iter(data) {
-            let after = i + needle.len();
-            let nxt = any_key.find(&data[after..]).map(|j| after + j).unwrap_or(data.len());
-            let fwd = &data[i..nxt.min(i + 3000)];
-            let prv = memmem::rfind(&data[..i], b"\"ratingKey\":").map(|j| j + 1).unwrap_or(0);
-            let back = &data[prv.max(i.saturating_sub(3000))..i];
-            if let Some(m) = self.extract(fwd).or_else(|| self.extract(back)) {
-                return Some(m);
-            }
-        }
-        None
-    }
-
     /// Metadata for one `ratingKey` from the JavaScript heap pages (plain search, newest pages first).
     fn lookup(&self, pid: u32, key: &str) -> Option<ItemMeta> {
         let f = File::open(format!("/proc/{}/mem", pid)).ok()?;
@@ -126,7 +216,7 @@ impl Plex {
         pages.sort_by(|a, b| b.start.cmp(&a.start));
         for p in pages {
             let Some(d) = platform::read_mem(&f, p.start, p.end) else { continue };
-            if let Some(m) = self.extract_from_page(&d, key) {
+            if let Some(m) = self.extractor.extract_from_page(&d, key) {
                 return Some(m);
             }
         }
@@ -180,15 +270,6 @@ fn score_renderer_heap(heap: &[u8]) -> usize {
     memmem::find_iter(heap, b"app.plex.tv").count() + 10 * memmem::find_iter(heap, b"/:/timeline?").count()
 }
 
-/// JSON string contents as found in memory (with escapes) -> String.
-fn json_text(raw: &[u8]) -> String {
-    let mut q = Vec::with_capacity(raw.len() + 2);
-    q.push(b'"');
-    q.extend_from_slice(raw);
-    q.push(b'"');
-    serde_json::from_slice::<String>(&q).unwrap_or_else(|_| String::from_utf8_lossy(raw).into_owned())
-}
-
 fn parse_int_field(quoted: Option<&[u8]>, unquoted: Option<&[u8]>) -> Option<i64> {
     if let Some(n) = unquoted {
         std::str::from_utf8(n).ok()?.parse::<i64>().ok()
@@ -213,14 +294,7 @@ fn build_playback(report: &Report, meta: Option<&ItemMeta>) -> Playback {
         ..Playback::default()
     };
     if let Some(m) = meta {
-        pb.title = m.title.clone();
-        pb.media_type = m.media_type.clone();
-        pb.year = m.year;
-        if m.media_type.as_deref() == Some("episode") {
-            pb.series = m.series.clone();
-            pb.season = m.season;
-            pb.episode = m.episode;
-        }
+        m.apply_to(&mut pb);
     }
     pb
 }
@@ -282,7 +356,10 @@ mod tests {
 
         assert_eq!(plex.update_timeline(vec![r_old.clone()], t0), Some(r_old.clone()));
         // Both old (higher time) and new present: prefer the new item.
-        assert_eq!(plex.update_timeline(vec![r_old.clone(), r_new.clone()], t0 + Duration::from_secs(2)), Some(r_new.clone()));
+        assert_eq!(
+            plex.update_timeline(vec![r_old.clone(), r_new.clone()], t0 + Duration::from_secs(2)),
+            Some(r_new.clone())
+        );
         // No new reports for 29 s: still fresh.
         assert_eq!(plex.update_timeline(vec![], t0 + Duration::from_secs(31)), Some(r_new));
         // At 30 s elapsed since last report: stale.
@@ -300,7 +377,7 @@ mod tests {
             {"ratingKey":"222","type":"episode","title":"Caf\u00e9 \"Alpha\"","grandparentTitle":"Show Name","parentIndex":2,"index":"7","year":2024}
             {"ratingKey":"333","type":"movie","title":"Next Movie","year":2025}
         "#;
-        let ep = plex.extract_from_page(page, "222").unwrap();
+        let ep = plex.extractor.extract_from_page(page, "222").unwrap();
         assert_eq!(
             ep,
             ItemMeta {
@@ -315,13 +392,21 @@ mod tests {
 
         // Metadata appearing before ratingKey is also found via backward scan.
         let reversed = br#"{"type":"movie","title":"Reversed","year":2020,"ratingKey":"444"}"#;
-        let mov = plex.extract_from_page(reversed, "444").unwrap();
+        let mov = plex.extractor.extract_from_page(reversed, "444").unwrap();
         assert_eq!(mov.title.as_deref(), Some("Reversed"));
         assert_eq!(mov.year, Some(2020));
 
-        // Adjacent item's metadata must not bleed into a non-playable ratingKey.
-        let bleed = br#"{"ratingKey":"555","type":"season","title":"Season 1"}{"ratingKey":"666","type":"episode","title":"Ep"}"#;
-        assert_eq!(plex.extract_from_page(bleed, "555"), None);
+        // Adjacent item's metadata must not bleed in either direction.
+        let bleed_fwd = br#"{"ratingKey":"555","type":"season","title":"Season 1"}{"ratingKey":"666","type":"episode","title":"Ep"}"#;
+        assert_eq!(plex.extractor.extract_from_page(bleed_fwd, "555"), None);
+
+        let bleed_back = br#"{"ratingKey":"111","type":"movie","title":"Prior Movie"}{"ratingKey":"555","type":"season","title":"Season 1"}"#;
+        assert_eq!(plex.extractor.extract_from_page(bleed_back, "555"), None);
+
+        // Adjacent reversed objects must not bleed forward into the next object.
+        let adj_reversed = br#"{"type":"movie","title":"Movie A","ratingKey":"1"},{"type":"movie","title":"Movie B","ratingKey":"2"}"#;
+        assert_eq!(plex.extractor.extract_from_page(adj_reversed, "1").unwrap().title.as_deref(), Some("Movie A"));
+        assert_eq!(plex.extractor.extract_from_page(adj_reversed, "2").unwrap().title.as_deref(), Some("Movie B"));
     }
 
     #[test]

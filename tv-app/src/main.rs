@@ -3,7 +3,7 @@
 //! Runs on the TV as one static binary. Everything is read locally and read-only:
 //!   - foreground app ............ luna applicationManager (via `luna-send`)
 //!   - playing / paused .......... luna ACB service (any app, incl. Netflix)
-//!   - per-app detectors ......... `src/apps/` (OPeN, YouTube, Plex, ...)
+//!   - per-app detectors ......... `src/apps/` (OPeN, NPO Start, YouTube, Plex, PlxNative, Nebula)
 //!
 //! No account tokens are read, stored or sent: only whitelisted fields are extracted from memory.
 //! Changes are POSTed as JSON to a Home Assistant webhook (config.json) over built-in TLS 1.3.
@@ -88,8 +88,8 @@ impl Tv {
         let app_name = app_id.as_deref().map(|id| self.app_title(id));
         let acb_uri = &self.cfg.acb_uri;
         let mut fetch_acb = || platform::acb_state(acb_uri);
-        let mut poll = Poll::new(Instant::now(), &mut fetch_acb);
-        let playback = apps::detect(&mut self.detectors, app_id.as_deref().unwrap_or(""), &mut poll);
+        let mut poll = Poll::new(app_id.as_deref().unwrap_or(""), Instant::now(), &mut fetch_acb);
+        let playback = apps::detect(&mut self.detectors, &mut poll);
         playback.to_snapshot(app_id.as_deref(), app_name.as_deref())
     }
 }

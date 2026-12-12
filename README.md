@@ -16,8 +16,9 @@ Support is added app by app. These apps are supported now (compatibility may var
 | App | Details |
 | --- | --- |
 | YouTube | Video title, channel, picture, exact position and length |
-| Plex | Title, series, season and episode, position and length |
-| OPeN (NPO) | Programme, episode, live or on demand |
+| Plex / PlxNative | Title, series, season and episode, position and length |
+| NPO Start / OPeN | Programme, episode, live or on demand |
+| Nebula | Video title, channel, series/episode, picture, exact position and length |
 | Any other app | App name, playing or paused |
 
 Everything is read locally on the TV and read-only. No account tokens are read, stored or sent, and nothing appears on the TV screen while it runs.

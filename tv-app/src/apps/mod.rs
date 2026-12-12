@@ -6,8 +6,11 @@
 //! different webOS or app versions); they are tried in registration order
 //! until one returns `Some`.
 
+mod nebula;
+mod npo;
 mod open;
 mod plex;
+mod plxnative;
 mod youtube;
 
 use crate::playback::{PlayState, Playback};
@@ -16,16 +19,22 @@ use std::time::Instant;
 /// Per-poll context passed to app detectors.
 ///
 /// Caches the TV's ACB playback state lazily so at most one Luna call happens per cycle,
-/// and provides a single timestamp for deterministic state transitions and testing.
+/// carries the active foreground `app_id`, and provides a single timestamp for deterministic
+/// state transitions and testing.
 pub(crate) struct Poll<'a> {
+    app_id: &'a str,
     now: Instant,
     acb: Option<Option<PlayState>>,
     fetch_acb: &'a mut dyn FnMut() -> Option<PlayState>,
 }
 
 impl<'a> Poll<'a> {
-    pub(crate) fn new(now: Instant, fetch_acb: &'a mut dyn FnMut() -> Option<PlayState>) -> Self {
-        Self { now, acb: None, fetch_acb }
+    pub(crate) fn new(app_id: &'a str, now: Instant, fetch_acb: &'a mut dyn FnMut() -> Option<PlayState>) -> Self {
+        Self { app_id, now, acb: None, fetch_acb }
+    }
+
+    pub(crate) fn app_id(&self) -> &str {
+        self.app_id
     }
 
     pub(crate) fn now(&self) -> Instant {
@@ -54,22 +63,31 @@ pub(crate) trait Detector {
 pub(crate) fn detectors() -> Vec<Box<dyn Detector>> {
     vec![
         Box::new(open::Open::new()),
+        Box::new(npo::Npo::new()),
         Box::new(youtube::YouTube::new()),
         Box::new(plex::Plex::new()),
+        Box::new(plxnative::PlxNative::new()),
+        Box::new(nebula::Nebula::new()),
     ]
 }
 
 /// Run matching detectors in order and fall back to ACB if none produce a reading.
-pub(crate) fn detect(
-    detectors: &mut [Box<dyn Detector>],
-    app_id: &str,
-    poll: &mut Poll<'_>,
-) -> Playback {
+pub(crate) fn detect(detectors: &mut [Box<dyn Detector>], poll: &mut Poll<'_>) -> Playback {
+    let app_id = poll.app_id().to_string();
     detectors
         .iter_mut()
-        .filter(|d| d.matches(app_id))
+        .filter(|d| d.matches(&app_id))
         .find_map(|d| d.read(poll))
         .unwrap_or_else(|| Playback::new(poll.acb_state().unwrap_or(PlayState::Idle)))
+}
+
+/// JSON string contents as found in memory (with escapes) -> String.
+pub(crate) fn json_text(raw: &[u8]) -> String {
+    let mut q = Vec::with_capacity(raw.len() + 2);
+    q.push(b'"');
+    q.extend_from_slice(raw);
+    q.push(b'"');
+    serde_json::from_slice::<String>(&q).unwrap_or_else(|_| String::from_utf8_lossy(raw).into_owned())
 }
 
 pub(crate) fn pct_decode(s: &str) -> String {
@@ -136,9 +154,9 @@ mod tests {
             acb_calls += 1;
             Some(PlayState::Paused)
         };
-        let mut poll = Poll::new(Instant::now(), &mut fetch);
+        let mut poll = Poll::new("app.example", Instant::now(), &mut fetch);
 
-        let got = detect(&mut list, "app.example", &mut poll);
+        let got = detect(&mut list, &mut poll);
         assert_eq!(got, expected);
         assert_eq!(acb_calls, 0);
     }
@@ -154,9 +172,9 @@ mod tests {
             acb_calls += 1;
             Some(PlayState::Playing)
         };
-        let mut poll = Poll::new(Instant::now(), &mut fetch);
+        let mut poll = Poll::new("app.example", Instant::now(), &mut fetch);
 
-        let got = detect(&mut list, "app.example", &mut poll);
+        let got = detect(&mut list, &mut poll);
         assert_eq!(got, Playback::idle());
         assert_eq!(acb_calls, 0);
     }
@@ -172,10 +190,10 @@ mod tests {
             acb_calls += 1;
             Some(PlayState::Paused)
         };
-        let mut poll = Poll::new(Instant::now(), &mut fetch);
+        let mut poll = Poll::new("app.example", Instant::now(), &mut fetch);
 
         // Detector called acb_state() and returned None; fallback reuses cached ACB result.
-        let got = detect(&mut list, "app.example", &mut poll);
+        let got = detect(&mut list, &mut poll);
         assert_eq!(got, Playback::new(PlayState::Paused));
         assert_eq!(acb_calls, 1);
 
@@ -185,15 +203,16 @@ mod tests {
             none_calls += 1;
             None
         };
-        let mut poll_none = Poll::new(Instant::now(), &mut fetch_none);
+        let mut poll_none = Poll::new("netflix", Instant::now(), &mut fetch_none);
         assert_eq!(poll_none.acb_state(), None);
-        let got_other = detect(&mut list, "netflix", &mut poll_none);
+        let got_other = detect(&mut list, &mut poll_none);
         assert_eq!(got_other, Playback::idle());
         assert_eq!(none_calls, 1);
     }
 
     #[test]
-    fn pct_decode_decodes_hex_and_plus() {
+    fn json_text_and_pct_decode_work() {
+        assert_eq!(json_text(br#"Caf\u00e9 \"A\""#), "Café \"A\"");
         assert_eq!(pct_decode("Hello+World%21%20%C3%A9"), "Hello World! é");
         assert_eq!(pct_decode("100%ZZ%2"), "100%ZZ%2");
     }
