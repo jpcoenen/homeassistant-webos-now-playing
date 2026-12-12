@@ -8,16 +8,16 @@
       "manifestUrl": "https://raw.githubusercontent.com/jpcoenen/homeassistant-webos-now-playing/main/homebrew/manifest.json",
       "manifest": {
         "id": "dev.homebrew.webosnowplaying",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "type": "web",
         "title": "webOS Now Playing",
         "appDescription": "Reports what's playing on this TV (app, title, episode, position) to Home Assistant.",
         "iconUri": "https://raw.githubusercontent.com/jpcoenen/homeassistant-webos-now-playing/main/tv-app/app/largeIcon.png",
         "sourceUrl": "https://github.com/jpcoenen/homeassistant-webos-now-playing",
         "rootRequired": true,
-        "ipkUrl": "https://github.com/jpcoenen/homeassistant-webos-now-playing/releases/download/v0.3.0/dev.homebrew.webosnowplaying_0.3.0_arm.ipk",
-        "ipkHash": { "sha256": "dfda87719e1ca2e47dfd6ab227687c4ae8a2dc04002485d893a625584f7690d9" },
-        "ipkSize": 1422720
+        "ipkUrl": "https://github.com/jpcoenen/homeassistant-webos-now-playing/releases/download/v0.4.0/dev.homebrew.webosnowplaying_0.4.0_arm.ipk",
+        "ipkHash": { "sha256": "ed86fa1c74223e0d7f0d58b95ac732aec46538daa2c79895af2150460b697f07" },
+        "ipkSize": 1450652
       },
       "category": "utility",
       "shortDescription": "Shows in Home Assistant exactly what's playing on the TV",
