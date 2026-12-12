@@ -26,35 +26,12 @@ Everything is read locally on the TV and read-only. No account tokens are read, 
 
 ## Easy setup
 
-You only need the Home Assistant side; Home Assistant installs the TV side with your help on the TV. Have the TV on and the remote at hand.
+With the TV on:
 
-### 1. Install the integration with HACS
-
-1. In Home Assistant, go to **HACS**, open the menu (three dots) and choose **Custom repositories**.
-2. Add `https://github.com/jpcoenen/homeassistant-webos-now-playing` with type **Integration**.
-3. Download **webOS Now Playing**, then restart Home Assistant.
-
-### 2. Add the integration
-
-1. Go to **Settings > Devices & services > Add integration** and pick **webOS Now Playing**.
-2. Choose your LG webOS TV and press **Submit**.
-
-### 3. Install the TV app
-
-If the TV app isn't installed yet, Home Assistant opens Homebrew Channel on the TV with an **Add repository** box, already filled in with this project's repository. On the TV:
-
-1. Select **Add repository**. If the repository is already in Homebrew Channel's list, press **Back** instead.
-2. Go back to the app list and press the **refresh** button at the top right, so the new repository is loaded.
-3. Install **webOS Now Playing**.
-
-Then press **Submit** in Home Assistant.
-
-### 4. Connect
-
-1. webOS Now Playing opens on the TV and asks whether to connect to your Home Assistant. Press **Left**, then **OK**.
-2. Setup finishes by itself as soon as the TV reports in.
-
-You now have a **Now playing** media player and a **Connect TV app** button on the TV's device page. The TV app starts by itself at every boot, and updates show up in Homebrew Channel.
+1. In HACS, add `https://github.com/jpcoenen/homeassistant-webos-now-playing` as a custom repository (type **Integration**), download **webOS Now Playing** and restart Home Assistant.
+2. Add the **webOS Now Playing** integration and pick your TV.
+3. Homebrew Channel opens on the TV with the repository filled in. Select **Add repository**, press **refresh** (top right) in the app list, install **webOS Now Playing**, then press **Submit** in Home Assistant.
+4. When the app asks on the TV, press **Left**, then **OK**.
 
 ## Manual setup
 
@@ -82,7 +59,7 @@ You can also download the `.ipk` from the [latest release](https://github.com/jp
 
 ### Connect
 
-Add the integration as in [step 2](#2-add-the-integration) of the easy setup. With the TV app already installed, setup goes straight to [connecting](#4-connect).
+Add the **webOS Now Playing** integration and pick your TV. With the TV app already installed, it opens on the TV straight away: press **Left**, then **OK**.
 
 ### Reconnect later
 
