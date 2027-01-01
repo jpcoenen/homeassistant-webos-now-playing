@@ -206,7 +206,7 @@ fn fetch_player_details(vid: &str) -> Option<PlayerDetails> {
         "context": {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en"}}
     })
     .to_string();
-    http::https("POST", "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", Some(body.as_bytes()))
+    http::request("POST", "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", Some(body.as_bytes()))
         .ok()
         .filter(|(s, _)| *s == 200)
         .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
