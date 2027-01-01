@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 
 const APP_ID: &str = "youtube.leanback.v4";
 const VID_GRACE: Duration = Duration::from_secs(10);
+const SEARCH_EVERY: Duration = Duration::from_secs(10);
+const SEARCH_MAX: u64 = 256 << 20;
+const REGION_MAX: u64 = 32 << 20;
 const LENGTH_RETRY: Duration = Duration::from_secs(60);
 
 struct PosTrack {
@@ -43,6 +46,9 @@ pub(crate) struct YouTube {
     details: HashMap<String, (Option<PlayerDetails>, Instant)>,
     /// Last video id actually observed in the heap, to ride out a brief rewrite cycle.
     last_vid: Option<(String, Instant)>,
+    /// Where the watch URL is when it isn't in `[heap]`, and when all memory was last searched.
+    region: Option<(u64, u64)>,
+    searched: Option<Instant>,
 }
 
 impl YouTube {
@@ -54,7 +60,48 @@ impl YouTube {
             pos: None,
             details: HashMap::new(),
             last_vid: None,
+            region: None,
+            searched: None,
         }
+    }
+
+    /// The memory with the watch URL. Some TVs' Cobalt keeps it outside `[heap]`, in anonymous
+    /// memory: while something plays, look there too, but only search all of it now and then.
+    fn page_memory(&mut self, pid: u32, active: bool, now: Instant) -> Option<Vec<u8>> {
+        let heap = platform::read_named(pid, "[heap]").unwrap_or_default();
+        if !active || self.watch_re.is_match(&heap) {
+            platform::diag("youtube", if heap.is_empty() { "no heap" } else if active { "heap" } else { "not playing" });
+            return Some(heap);
+        }
+        let f = std::fs::File::open(format!("/proc/{}/mem", pid)).ok()?;
+        if let Some((a, b)) = self.region {
+            if let Some(d) = platform::read_mem(&f, a, b).filter(|d| self.watch_re.is_match(d)) {
+                platform::diag("youtube", "anon");
+                return Some(d);
+            }
+            self.region = None;
+        }
+        if self.searched.is_some_and(|t| now.saturating_duration_since(t) < SEARCH_EVERY) {
+            platform::diag("youtube", "no url");
+            return Some(heap);
+        }
+        self.searched = Some(now);
+        let mut left = SEARCH_MAX;
+        for r in platform::maps(pid) {
+            let size = r.end.saturating_sub(r.start);
+            let anon = r.name.is_empty() || r.name.starts_with("[anon");
+            if !anon || !r.perms.starts_with("rw") || size > REGION_MAX || size > left {
+                continue;
+            }
+            left -= size;
+            if let Some(d) = platform::read_mem(&f, r.start, r.end).filter(|d| self.watch_re.is_match(d)) {
+                self.region = Some((r.start, r.end));
+                platform::diag("youtube", "anon");
+                return Some(d);
+            }
+        }
+        platform::diag("youtube", "no url");
+        Some(heap)
     }
 
     fn find_video(&self, heap: &[u8]) -> Option<String> {
@@ -265,16 +312,25 @@ fn missing_video_fallback(state: Option<PlayState>) -> Option<Playback> {
     }
 }
 
+/// The app's main process, by name or by running from the YouTube app's own folder.
+fn is_cobalt(pid: u32) -> bool {
+    platform::comm(pid).as_deref() == Some("cobalt")
+        || platform::exe_path(pid).is_some_and(|e| e.contains("/youtube.leanback.v4/") && e.contains("cobalt"))
+}
+
 impl Detector for YouTube {
     fn matches(&self, app_id: &str) -> bool {
         app_id == APP_ID
     }
 
     fn read(&mut self, poll: &mut Poll<'_>) -> Option<Playback> {
-        let pid = platform::pids().find(|p| platform::comm(*p).as_deref() == Some("cobalt"))?;
-        let heap = platform::read_named(pid, "[heap]")?;
+        let Some(pid) = platform::pids().find(|p| is_cobalt(*p)) else {
+            platform::diag("youtube", "no process");
+            return None;
+        };
         let now = poll.now();
         let state = poll.acb_state();
+        let heap = self.page_memory(pid, state.is_some(), now)?;
         let found = self.find_video(&heap);
         let Some(vid) = self.resolve_video(found, state, now) else {
             return missing_video_fallback(state);

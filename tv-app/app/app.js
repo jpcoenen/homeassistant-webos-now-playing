@@ -163,7 +163,8 @@
       'echo "##CONF"; cat ' + CONF + ' 2>/dev/null || true',
       'echo "##RUN"; ps | grep -q "[n]owplaying" && echo yes || echo no',
       'echo "##BOOT"; readlink ' + HOOK + ' 2>/dev/null || { [ -e ' + HOOK + ' ] && echo file || echo none; }',
-      'echo "##LAST"; grep " sent: " ' + LOG + ' 2>/dev/null | tail -n 1 || true'
+      'echo "##LAST"; grep " sent: " ' + LOG + ' 2>/dev/null | tail -n 1 || true',
+      'echo "##DIAG"; grep " diag: " ' + LOG + ' 2>/dev/null | tail -n 4 || true'
     ].join('\n');
     sh(cmd, function (r) {
       if (!r.returnValue) {
@@ -194,6 +195,7 @@
       } else {
         setText('st-last', 'nothing yet');
       }
+      setText('st-diag', (sec.DIAG || '').trim().replace(/^\d+ diag: /gm, '') || 'nothing yet');
     });
   }
 
