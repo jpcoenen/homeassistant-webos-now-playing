@@ -1,11 +1,13 @@
 //! Nuvio Legacy (`space.nuvio.native.legacy`) detector.
 //!
-//! Tails Nuvio's own session log (`/tmp/nuvio.log`, always written) for playback points: about
-//! every 30 s while playing, and right after a pause or seek. The title ID comes from Nuvio's
-//! saved progress (`progresso.txt`), matched to the point just logged, or sooner from the log
-//! when Trakt or Simkl is connected. Title, episode name and poster are public Cinemeta metadata.
-//! Play/pause comes from ACB, else from the log; between points the video decoder timestamp is used once it has
-//! been seen to agree with a logged point, otherwise the position is counted from that point.
+//! Tails Nuvio's own session log (`/tmp/nuvio.log`, always written). Length and position come from
+//! the TV player's events in it: the length when a source loads, a clock reading about every 30 s,
+//! and where each seek landed; also from the progress points Nuvio saves. In between, the position
+//! is counted on, or read from the video decoder once that has been seen to agree.
+//!
+//! The title ID comes from Nuvio's saved progress (`progresso.txt`), matched to the point just
+//! saved, or sooner from the log when Trakt or Simkl is connected. Title, episode name and poster
+//! are public Cinemeta metadata. Play/pause comes from the TV, else from the log.
 
 use crate::apps::{Detector, Poll};
 use crate::http;
@@ -23,7 +25,7 @@ const COMM: &str = "nuvio-proto";
 const LOG: &str = "/tmp/nuvio.log";
 const PROGRESS: &str = "progresso.txt";
 const META_RETRY: Duration = Duration::from_secs(60);
-/// How far the decoder may be from a just-logged point (log write + poll delay) to be trusted.
+/// How far the decoder may be from a just-logged position (log write + poll delay) to be trusted.
 const DECODER_TOLERANCE: f64 = 6.0;
 
 /// What is playing: a base ID (`tt123`, `kitsu:41370`) and, for a series, season and episode.
@@ -74,19 +76,44 @@ struct Point {
 struct LogState {
     data_dir: Option<PathBuf>,
     id: Option<TitleId>,
+    /// The last progress point Nuvio saved, to find the title by.
     point: Option<Point>,
+    pos: Option<f64>,
+    dur: Option<f64>,
     /// Playing or paused according to the log, for when ACB doesn't say.
     state: Option<PlayState>,
-    /// A point was logged since the last time it was taken.
+    /// A position was logged since the last time it was taken.
     fresh: bool,
 }
 
 impl LogState {
     fn stop(&mut self) {
         self.id = None;
-        self.point = None;
         self.state = None;
+        self.load();
+    }
+
+    /// A source starts loading: its length and position are still to come.
+    fn load(&mut self) {
+        self.point = None;
+        self.pos = None;
+        self.dur = None;
         self.fresh = false;
+    }
+
+    fn at(&mut self, pos: f64) {
+        self.pos = Some(pos);
+        self.fresh = true;
+    }
+
+    /// An event of the TV's media service, times in milliseconds.
+    fn player_event(&mut self, json: &str) {
+        if let Some(d) = number_value(json, "\"duration\":").filter(|d| *d > 0.0) {
+            self.dur = Some(d / 1000.0);
+        }
+        if let Some(t) = number_value(json, "\"currentTime\":") {
+            self.at(t / 1000.0);
+        }
     }
 
     fn feed_line(&mut self, line: &str) {
@@ -96,7 +123,8 @@ impl LogState {
                 if let (Some(pos), Some(dur)) = (number(rest, " pos="), number(rest, " dur=")) {
                     if dur > 0.0 {
                         self.point = Some(Point { pos, dur });
-                        self.fresh = true;
+                        self.dur = Some(dur);
+                        self.at(pos);
                         if rest.contains("(pausa)") {
                             self.state = Some(PlayState::Paused);
                         } else if rest.contains("playing)") {
@@ -107,14 +135,27 @@ impl LogState {
             } else if rest.starts_with("encerramento player ") || rest.starts_with("marcado por player ") {
                 self.stop();
             }
+        } else if let Some(rest) = line.strip_prefix("[video] ") {
+            if let Some(json) = rest.strip_prefix("ev ") {
+                self.player_event(json);
+            } else if rest.starts_with("load: ") {
+                self.load();
+            } else if let Some(s) = rest.strip_prefix("seek to ").filter(|r| r.contains("s done")) {
+                if let Some(pos) = number(s, "") {
+                    self.at(pos);
+                }
+            }
         } else if let Some(rest) = line.strip_prefix("[trakt] ").or_else(|| line.strip_prefix("[simkl] scrobble ")) {
             let mut words = rest.split_whitespace();
             match (words.next(), words.next().and_then(TitleId::parse_imdb)) {
                 (Some("start"), Some(id)) => {
-                    if self.id.as_ref().is_some_and(|old| *old != id) {
-                        self.stop(); // next episode: the old point isn't this title's
-                    }
                     self.id = Some(id);
+                    // Until the player's clock is logged, its progress in % is close enough.
+                    if let (None, Some(d), Some(pct)) =
+                        (self.pos, self.dur, words.next().and_then(|w| w.strip_suffix('%')?.parse::<f64>().ok()))
+                    {
+                        self.at(d * pct.clamp(0.0, 100.0) / 100.0);
+                    }
                     self.state = Some(PlayState::Playing);
                 }
                 (Some("pause"), Some(id)) if self.id.as_ref() == Some(&id) => self.state = Some(PlayState::Paused),
@@ -132,6 +173,15 @@ fn number(line: &str, key: &str) -> Option<f64> {
     let s = &line[line.find(key)? + key.len()..];
     let end = s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len());
     s[..end].parse().ok()
+}
+
+/// The first number that follows `key` in JSON; an object of the same name is skipped, as in
+/// `{"currentTime":{"currentTime":8580}}`.
+fn number_value(json: &str, key: &str) -> Option<f64> {
+    json.match_indices(key).find_map(|(i, _)| {
+        let s = json[i + key.len()..].trim_start();
+        s.starts_with(|c: char| c.is_ascii_digit()).then(|| number(s, "")).flatten()
+    })
 }
 
 /// The saved title whose position and length are those of a just-logged point; the latest if
@@ -192,10 +242,10 @@ fn fetch_meta(id: &TitleId) -> Option<Meta> {
     parse_meta(&v, id)
 }
 
-/// Position between logged points.
+/// Position between logged ones.
 #[derive(Debug, Default)]
 struct Clock {
-    /// Position counted from the last logged point, and when it was brought up to date.
+    /// Position counted from the last logged one, and when it was brought up to date.
     at: Option<(f64, Instant)>,
     decoder_ok: bool,
 }
@@ -203,13 +253,14 @@ struct Clock {
 impl Clock {
     fn position(
         &mut self,
-        point: Option<Point>,
+        logged: Option<f64>,
+        dur: Option<f64>,
         fresh: bool,
         playing: bool,
         decoded: Option<f64>,
         now: Instant,
     ) -> Option<i64> {
-        let Some(point) = point else {
+        let Some(logged) = logged else {
             *self = Self::default();
             return None;
         };
@@ -217,13 +268,13 @@ impl Clock {
             Some((pos, at)) if !fresh => {
                 pos + if playing { now.saturating_duration_since(at).as_secs_f64() } else { 0.0 }
             }
-            _ => point.pos,
+            _ => logged,
         }
-        .min(point.dur);
+        .min(dur.unwrap_or(f64::MAX));
         self.at = Some((counted, now));
-        let decoded = decoded.filter(|t| t.is_finite() && *t >= 0.0 && *t <= point.dur + 5.0);
+        let decoded = decoded.filter(|t| t.is_finite() && *t >= 0.0 && dur.is_none_or(|d| *t <= d + 5.0));
         if fresh {
-            self.decoder_ok = decoded.is_some_and(|t| (t - point.pos).abs() <= DECODER_TOLERANCE);
+            self.decoder_ok = decoded.is_some_and(|t| (t - logged).abs() <= DECODER_TOLERANCE);
         }
         Some(decoded.filter(|_| self.decoder_ok).unwrap_or(counted) as i64)
     }
@@ -366,8 +417,9 @@ impl Detector for Nuvio {
         }
         self.identify(|p| in_app(pid, p));
         let yes = |b| if b { "y" } else { "n" };
-        let (dir, id, point) = (self.log.data_dir.is_some(), self.log.id.is_some(), self.log.point.is_some());
-        platform::diag("nuvio", &format!("dir:{},id:{},point:{}", yes(dir), yes(id), yes(point)));
+        let l = &self.log;
+        let seen = [l.data_dir.is_some(), l.id.is_some(), l.point.is_some(), l.pos.is_some(), l.dur.is_some()].map(yes);
+        platform::diag("nuvio", &format!("dir:{},id:{},saved:{},pos:{},len:{}", seen[0], seen[1], seen[2], seen[3], seen[4]));
         let Some(state) = poll.acb_state().or(self.log.state) else {
             return Some(Playback::idle());
         };
@@ -376,10 +428,10 @@ impl Detector for Nuvio {
         }
         let fresh = std::mem::take(&mut self.log.fresh);
         let playing = state == PlayState::Playing;
-        let pos = self.clock.position(self.log.point, fresh, playing, platform::decoder_time(), poll.now());
+        let pos = self.clock.position(self.log.pos, self.log.dur, fresh, playing, platform::decoder_time(), poll.now());
         let id = self.log.id.clone();
         let meta = id.as_ref().map(|i| self.meta_for(i, poll.now(), fetch_meta)).unwrap_or_default();
-        Some(build_playback(state, id.as_ref(), meta, pos, self.log.point.map(|p| p.dur)))
+        Some(build_playback(state, id.as_ref(), meta, pos, self.log.dur))
     }
 }
 
@@ -420,11 +472,36 @@ mod tests {
         s.feed_line("[visto] ponto gravado (pausa) pos=91.0 dur=2600.0 (3%)");
         assert_eq!(s.state, Some(PlayState::Paused));
 
+        s.feed_line("[video] load: {\"uri\":\"x\"}");
         s.feed_line("[trakt] start tt0000024:2:6 0.4% -> ok (201)");
         assert_eq!((s.id.clone(), s.point), (tt("tt0000024:2:6"), None));
 
         s.feed_line("[visto] encerramento player pos=1.0 dur=2600.000 assistido=1.0s fonte=1 prova=1 id=tt0000024 T2E6");
         assert_eq!((s.id, s.point, s.state), (None, None, None));
+    }
+
+    #[test]
+    fn length_and_position_come_from_player_events() {
+        let mut s = LogState::default();
+        s.feed_line(r#"[video] load: {"uri":"x","option":{"duration":5}}"#);
+        assert_eq!((s.pos, s.dur), (None, None));
+        s.feed_line(r#"[video] ev {"sourceInfo":{"programInfo":[{"duration":7200500,"seekable":true}]}}"#);
+        assert_eq!((s.pos, s.dur), (None, Some(7200.5)));
+        // Resumed halfway, clock not logged yet.
+        s.feed_line("[trakt] start tt1 50.0% -> ok (201)");
+        assert_eq!((s.pos, s.fresh), (Some(3600.25), true));
+        s.feed_line(r#"[video] ev {"currentTime":{"currentTime":3612000,"mediaId":"_x"}}"#);
+        assert_eq!(s.pos, Some(3612.0));
+        s.feed_line("[trakt] start tt1 1.0% -> ok (201)");
+        assert_eq!(s.pos, Some(3612.0)); // the clock is better than the %
+        s.feed_line("[video] seek to 900s done in 412ms");
+        assert_eq!(s.pos, Some(900.0));
+        s.feed_line(r#"[video] ev {"bufferRange":{"beginTime":0,"endTime":9}}"#);
+        s.feed_line(r#"[video] ev {"currentTime":{}}"#);
+        assert_eq!((s.pos, s.dur), (Some(900.0), Some(7200.5)));
+        // A new source for the same title starts over; the title stays.
+        s.feed_line("[video] load: {}");
+        assert_eq!((s.pos, s.dur, s.id.clone()), (None, None, tt("tt1")));
     }
 
     #[test]
@@ -481,18 +558,19 @@ mod tests {
     fn clock_counts_between_points_and_uses_decoder_only_when_it_agrees() {
         let t0 = Instant::now();
         let s = |n| t0 + Duration::from_secs(n);
-        let p = |pos| Some(Point { pos, dur: 100.0 });
+        let d = Some(100.0);
+        let p = Some;
         let mut c = Clock::default();
-        assert_eq!(c.position(None, false, true, Some(5.0), t0), None);
+        assert_eq!(c.position(None, d, false, true, Some(5.0), t0), None);
         // Decoder on another time base: ignored, count instead; stands still when paused.
-        assert_eq!(c.position(p(30.0), true, true, Some(77.0), t0), Some(30));
-        assert_eq!(c.position(p(30.0), false, true, Some(79.0), s(2)), Some(32));
-        assert_eq!(c.position(p(30.0), false, false, Some(79.0), s(9)), Some(32));
+        assert_eq!(c.position(p(30.0), d, true, true, Some(77.0), t0), Some(30));
+        assert_eq!(c.position(p(30.0), d, false, true, Some(79.0), s(2)), Some(32));
+        assert_eq!(c.position(p(30.0), d, false, false, Some(79.0), s(9)), Some(32));
         // Agrees with the next point: follow it, including a seek not logged yet.
-        assert_eq!(c.position(p(40.0), true, true, Some(41.0), s(10)), Some(41));
-        assert_eq!(c.position(p(40.0), false, true, Some(90.0), s(12)), Some(90));
+        assert_eq!(c.position(p(40.0), d, true, true, Some(41.0), s(10)), Some(41));
+        assert_eq!(c.position(p(40.0), d, false, true, Some(90.0), s(12)), Some(90));
         // Gone: back to counting, never past the end.
-        assert_eq!(c.position(p(40.0), false, true, None, s(200)), Some(100));
+        assert_eq!(c.position(p(40.0), d, false, true, None, s(200)), Some(100));
     }
 
     #[test]
