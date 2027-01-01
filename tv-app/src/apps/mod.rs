@@ -8,6 +8,7 @@
 
 mod nebula;
 mod npo;
+mod nuvio;
 mod open;
 mod plex;
 mod plxnative;
@@ -68,6 +69,7 @@ pub(crate) fn detectors() -> Vec<Box<dyn Detector>> {
         Box::new(plex::Plex::new()),
         Box::new(plxnative::PlxNative::new()),
         Box::new(nebula::Nebula::new()),
+        Box::new(nuvio::Nuvio::new()),
     ]
 }
 

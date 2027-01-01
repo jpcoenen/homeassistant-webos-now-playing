@@ -19,6 +19,7 @@ Support is added app by app. These apps are supported now (compatibility may var
 | Plex / PlxNative | Title, series, season and episode, position and length |
 | NPO Start | Programme, episode, picture, live or on demand |
 | Nebula | Video title, channel, series/episode, picture, exact position and length |
+| Nuvio Legacy | Title, series, season and episode, picture, position and length |
 | Any other app | App name, playing or paused |
 
 See [supported apps and attributes](docs/supported-apps.md) for the full per-app attribute breakdown.

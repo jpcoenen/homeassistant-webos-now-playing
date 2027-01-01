@@ -29,6 +29,15 @@ fn parse_response(resp: &[u8]) -> Result<(u16, Vec<u8>), String> {
         .and_then(|h| h.split_whitespace().nth(1))
         .and_then(|c| c.parse().ok())
         .unwrap_or(0);
+    if (300..400).contains(&status) {
+        let head = String::from_utf8_lossy(&resp[..at]);
+        let location = head
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+            .map(|(_, v)| v.trim().as_bytes().to_vec());
+        return Ok((status, location.unwrap_or_default()));
+    }
     Ok((status, resp[at + 4..].to_vec()))
 }
 
@@ -100,11 +109,22 @@ fn exchange<S: Read + Write>(
     parse_response(&resp)
 }
 
+/// GET a JSON document, following a few redirects to other https:// addresses.
 pub(crate) fn get_json(url: &str) -> Option<Value> {
-    match request("GET", url, None) {
-        Ok((200, b)) => serde_json::from_slice(&b).ok(),
-        _ => None,
+    let mut url = url.to_string();
+    for _ in 0..4 {
+        match request("GET", &url, None) {
+            Ok((200, b)) => return serde_json::from_slice(&b).ok(),
+            Ok((301 | 302 | 303 | 307 | 308, b)) => url = redirect_target(&b)?,
+            _ => return None,
+        }
     }
+    None
+}
+
+/// For a redirect, [`parse_response`] returns its Location as the body.
+fn redirect_target(location: &[u8]) -> Option<String> {
+    std::str::from_utf8(location).ok().filter(|u| u.starts_with("https://")).map(String::from)
 }
 
 pub(crate) fn post_json(url: &str, body: &Value) -> Result<(), String> {
@@ -123,6 +143,17 @@ mod tests {
         let (status, body) = parse_response(b"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nhello").unwrap();
         assert_eq!(status, 200);
         assert_eq!(body, b"hello");
+    }
+
+    #[test]
+    fn redirects_only_go_to_https() {
+        let to = |l: &str| {
+            let r = format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: {}\r\n\r\nmoved", l);
+            redirect_target(&parse_response(r.as_bytes()).unwrap().1)
+        };
+        assert_eq!(to("https://example.com/a?b=1").as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(to("http://example.com/a"), None);
+        assert_eq!(to("/relative"), None);
     }
 
     #[test]
