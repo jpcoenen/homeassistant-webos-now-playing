@@ -1,7 +1,10 @@
 use crate::playback::PlayState;
 use serde_json::Value;
 use std::fs::{self, File};
+use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 pub(crate) fn luna(uri: &str, payload: &str) -> Value {
     Command::new("luna-send")
@@ -41,8 +44,58 @@ pub(crate) fn parse_acb_state(v: &Value) -> Option<PlayState> {
     None
 }
 
+/// The foreground app's state from `com.webos.media/getForegroundAppInfo`, which newer TVs have in
+/// place of ACB. An app can hold several players: one that is playing answers for it.
+pub(crate) fn parse_media_state(v: &Value) -> Option<PlayState> {
+    let mut paused = None;
+    for a in v["foregroundAppInfo"].as_array().into_iter().flatten() {
+        match a["playState"].as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("playing") => return Some(PlayState::Playing),
+            Some("paused") => paused = Some(PlayState::Paused),
+            _ => {}
+        }
+    }
+    paused
+}
+
+/// Playing or paused, from ACB (webOS 4) or, where the TV has no ACB service (seen on webOS 6
+/// and 9), from `com.webos.media`.
 pub(crate) fn acb_state(acb_uri: &str) -> Option<PlayState> {
-    parse_acb_state(&luna(acb_uri, "{}"))
+    static NO_ACB: AtomicBool = AtomicBool::new(false);
+    if !NO_ACB.load(Ordering::Relaxed) {
+        let v = luna(acb_uri, "{}");
+        if v["acbs"].is_array() {
+            diag("state", "acb");
+            return parse_acb_state(&v);
+        }
+        if v["errorText"].as_str().is_some_and(|e| e.contains("Service does not exist")) {
+            NO_ACB.store(true, Ordering::Relaxed);
+        }
+    }
+    let v = luna("luna://com.webos.media/getForegroundAppInfo", "{}");
+    let state = parse_media_state(&v);
+    diag(
+        "state",
+        &match v["foregroundAppInfo"].as_array() {
+            Some(l) => format!("media:{}", l.iter().filter_map(|a| a["playState"].as_str()).collect::<Vec<_>>().join("+")),
+            None => format!("none:{}", v["errorText"].as_str().unwrap_or("no reply")),
+        },
+    );
+    state
+}
+
+static DIAG: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::new());
+
+/// Note how something was found, for the log and the TV app's status screen. No titles or IDs.
+pub(crate) fn diag(key: &'static str, value: &str) {
+    if let Ok(mut d) = DIAG.lock() {
+        d.insert(key, value.chars().take(60).collect());
+    }
+}
+
+pub(crate) fn take_diag() -> String {
+    let d = DIAG.lock().map(|mut d| std::mem::take(&mut *d)).unwrap_or_default();
+    d.iter().map(|(k, v)| format!("{}={}", k, v)).collect::<Vec<_>>().join(" ")
 }
 
 /// Parse the newest decoded video frame timestamp from LG's `/proc/lxvdec/last_created/status`.
@@ -252,6 +305,16 @@ mod tests {
         );
         assert_eq!(parse_acb_state(&json!({"acbs": [{"playStateNow": "stopped"}]})), None);
         assert_eq!(parse_acb_state(&Value::Null), None);
+    }
+
+    #[test]
+    fn parse_media_prefers_the_player_that_is_playing() {
+        let of = |v: Value| parse_media_state(&json!({"returnValue": true, "foregroundAppInfo": v}));
+        assert_eq!(of(json!([{"playState": "paused"}, {"playState": "playing"}])), Some(PlayState::Playing));
+        assert_eq!(of(json!([{"playState": "stopped"}, {"playState": "paused"}])), Some(PlayState::Paused));
+        assert_eq!(of(json!([{"playState": "loaded"}])), None);
+        assert_eq!(of(json!([])), None);
+        assert_eq!(parse_media_state(&Value::Null), None);
     }
 
     #[test]
