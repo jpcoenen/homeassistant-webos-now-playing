@@ -104,7 +104,11 @@ struct Webhook {
     heartbeat: Duration,
     sent: Option<Map<String, Value>>,
     sent_at: Instant,
+    sent_position: Option<i64>,
 }
+
+/// How far the position may be from where Home Assistant counts it to be before it is sent anew.
+const POSITION_JUMP: f64 = 4.0;
 
 impl Webhook {
     fn new(cfg: &Config) -> Self {
@@ -113,6 +117,7 @@ impl Webhook {
             heartbeat: Duration::from_secs_f64(cfg.heartbeat),
             sent: None,
             sent_at: Instant::now(),
+            sent_position: None,
         }
     }
 
@@ -125,9 +130,20 @@ impl Webhook {
         F: FnOnce(&str, &Value) -> Result<(), String>,
     {
         let mut key = snap.clone();
-        key.remove("position"); // position alone only goes out with the heartbeat
+        // Position alone only goes out with the heartbeat, unless it isn't where Home Assistant
+        // counts it to be: first known, or after a seek.
+        let position = key.remove("position").and_then(|p| p.as_i64());
+        let elapsed = now.saturating_duration_since(self.sent_at);
+        let counted = match snap.get("state").and_then(Value::as_str) {
+            Some("playing") => elapsed.as_secs_f64(),
+            _ => 0.0,
+        };
+        let jumped = match (self.sent_position, position) {
+            (Some(was), Some(is)) => (is as f64 - was as f64 - counted).abs() > POSITION_JUMP,
+            (was, is) => was.is_some() != is.is_some(),
+        };
         let changed = self.sent.as_ref() != Some(&key);
-        if !changed && now.saturating_duration_since(self.sent_at) < self.heartbeat {
+        if !changed && !jumped && elapsed < self.heartbeat {
             return;
         }
         let payload = Value::Object(snap.clone());
@@ -138,6 +154,7 @@ impl Webhook {
                 }
                 self.sent = Some(key);
                 self.sent_at = now;
+                self.sent_position = position;
             }
             Err(e) => log(&format!("send failed: {}", e)), // retried next cycle
         }
@@ -297,6 +314,7 @@ mod tests {
             heartbeat: Duration::from_secs(30),
             sent: None,
             sent_at: t0,
+            sent_position: None,
         };
         let mut sent = Vec::new();
 
@@ -331,6 +349,16 @@ mod tests {
             Ok(())
         });
         assert_eq!(sent.len(), 3);
+
+        // A seek goes out at once; standing still while paused doesn't.
+        let s4 = map(json!({"app_id": "cdp-30", "state": "paused", "title": "A", "position": 300}));
+        for secs in [36, 46] {
+            wh.update_with(&s4, t0 + Duration::from_secs(secs), |_, body| {
+                sent.push(body.clone());
+                Ok(())
+            });
+        }
+        assert_eq!(sent.len(), 4);
     }
 
     #[test]
