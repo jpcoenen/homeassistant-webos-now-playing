@@ -246,11 +246,18 @@ fn main() {
 
     log(&format!("webos-now-playing started (interval {}s)", tv.cfg.interval));
     let mut out = Webhook::new(&tv.cfg);
+    let mut last_diag = String::new();
     let mut watcher = UpdateWatcher::from_self(Instant::now());
     loop {
         let t0 = Instant::now();
         let snap = tv.snapshot();
+        platform::diag("result", snap.get("state").and_then(Value::as_str).unwrap_or("?"));
         out.update(&snap);
+        let diag = platform::take_diag();
+        if diag != last_diag {
+            log(&format!("diag: {}", diag));
+            last_diag = diag;
+        }
         if let Some(w) = watcher.as_mut() {
             match w.check(t0) {
                 UpdateAction::KeepRunning => {}
